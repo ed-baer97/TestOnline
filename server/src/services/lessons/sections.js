@@ -1,28 +1,30 @@
 import crypto from 'node:crypto'
 import { assertRole } from '../../domain/access.js'
 import { fail } from '../../domain/errors.js'
-import { groupsFromRow, readGroups } from '../../domain/structure.js'
-import { cleanLabel, sameText } from '../../domain/text.js'
+import { optionalLabel, sameText } from '../../domain/text.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import * as repo from '../../repositories/lessonSections.js'
 
 function mapSection(row) {
   return {
     id: row.id,
-    name: row.name,
+    name: row.name || '',
+    nameKk: row.name_kk || '',
     sortOrder: row.sort_order,
-    groups: groupsFromRow(row),
   }
 }
 
 function brief(row) {
   if (!row) return null
-  return { id: row.section_id, name: row.name, sortOrder: row.sort_order }
+  return { id: row.section_id, name: row.name || '', nameKk: row.name_kk || '', sortOrder: row.sort_order }
 }
 
-async function uniqueName(name, exceptId = '') {
+async function uniqueName(name, nameKk, exceptId = '') {
   const rows = await repo.listSections()
-  if (rows.some((row) => row.id !== exceptId && sameText(row.name, name))) {
+  if (rows.some((row) => row.id !== exceptId && (
+    (name && row.name && sameText(row.name, name))
+    || (nameKk && row.name_kk && sameText(row.name_kk, nameKk))
+  ))) {
     fail('Раздел с таким названием уже есть')
   }
 }
@@ -55,12 +57,6 @@ export async function detachLesson(lessonId) {
   await repo.deleteLessonPlacement(lessonId)
 }
 
-async function copyGroups(sectionId, groups) {
-  for (const lessonId of await repo.lessonIdsInSection(sectionId)) {
-    await lessonsRepo.setLessonGroups(lessonId, groups)
-  }
-}
-
 export async function listLessonSections(actor) {
   assertRole(actor, 'super')
   return (await repo.listSections()).map(mapSection)
@@ -68,15 +64,16 @@ export async function listLessonSections(actor) {
 
 export async function createLessonSection(actor, input) {
   assertRole(actor, 'super')
-  const name = cleanLabel(input?.name, 2, 80, 'Название раздела')
-  const groups = readGroups(input)
-  await uniqueName(name)
+  const name = optionalLabel(input?.name, 80, 'Название раздела')
+  const nameKk = optionalLabel(input?.nameKk, 80, 'Название раздела')
+  if (!name && !nameKk) fail('Название раздела: от 2 до 80 символов')
+  await uniqueName(name, nameKk)
   const id = crypto.randomUUID()
   await repo.insertSection({
     id,
     name,
+    nameKk,
     sortOrder: await repo.nextSort(),
-    groups,
     createdAt: new Date().toISOString(),
   })
   return requireSection(id)
@@ -84,12 +81,12 @@ export async function createLessonSection(actor, input) {
 
 export async function updateLessonSection(actor, id, input) {
   assertRole(actor, 'super')
-  await requireSection(id)
-  const name = cleanLabel(input?.name, 2, 80, 'Название раздела')
-  const groups = readGroups(input)
-  await uniqueName(name, id)
-  await repo.updateSection(id, { name, groups })
-  await copyGroups(id, groups)
+  const current = await requireSection(id)
+  const name = input?.name === undefined ? current.name : optionalLabel(input.name, 80, 'Название раздела')
+  const nameKk = input?.nameKk === undefined ? current.nameKk : optionalLabel(input.nameKk, 80, 'Название раздела')
+  if (!name && !nameKk) fail('Название раздела: от 2 до 80 символов')
+  await uniqueName(name, nameKk, id)
+  await repo.updateSection(id, { name, nameKk })
   return requireSection(id)
 }
 
@@ -105,7 +102,6 @@ export async function assignLessonSection(actor, lessonId, sectionId) {
   if (!lesson) fail('Урок не найден', 404)
   const section = await requireSection(sectionId)
   await placeLesson(lessonId, sectionId)
-  await lessonsRepo.setLessonGroups(lessonId, section.groups)
   return section
 }
 

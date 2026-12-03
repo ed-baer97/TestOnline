@@ -558,22 +558,27 @@ test('порядок видео по HTTP: 1-й остаётся первым, �
   const sec = (await call(base, '/api/admin/lesson-sections', {
     method: 'POST',
     cookie: root,
-    json: { name: 'Серия видео', groups: { grades_5_9: true } },
+    json: { name: 'Серия видео', nameKk: 'Бейне топтамасы' },
   })).body
+  assert.equal(sec.nameKk, 'Бейне топтамасы')
 
-  const mk = (title) => call(base, '/api/admin/lessons', {
+  const mk = (title, groups = { grades_5_9: true }) => call(base, '/api/admin/lessons', {
     method: 'POST',
     cookie: root,
     json: {
       title,
       format: 'video',
       sectionId: sec.id,
+      groups,
       questions: [{ text: 'Вопрос?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
     },
   }).then((r) => r.body)
 
-  const v1 = await mk('Видео 1')
-  const v2 = await mk('Видео 2')
+  const v1 = await mk('Видео 1', { grades_1_4: true })
+  const v2 = await mk('Видео 2', { grades_5_9: true })
+  assert.equal(v1.section.nameKk, 'Бейне топтамасы')
+  assert.equal(v1.groups.grades_1_4, true)
+  assert.equal(v2.groups.grades_5_9, true)
   const list1 = (await call(base, '/api/lessons', { cookie: root })).body.lessons
     .filter((item) => item.section?.id === sec.id)
     .map((item) => item.title)

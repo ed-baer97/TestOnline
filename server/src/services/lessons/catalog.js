@@ -184,18 +184,13 @@ async function normalizeSlides(slides, lessonId, owned, used) {
   return result
 }
 
-async function groupsForSave(input) {
-  const sectionId = typeof input?.sectionId === 'string' ? input.sectionId.trim() : ''
-  if (!sectionId) return { groups: readLessonGroups(input), sectionId: '' }
-  const section = await requireSection(sectionId)
-  return { groups: section.groups, sectionId }
-}
-
 async function saveLesson(id, input, seedKey) {
   const title = optionalLabel(input?.title, 200, 'Название урока')
   const titleKk = optionalLabel(input?.titleKk, 200, 'Название урока')
   if (!title && !titleKk) fail('Название урока: от 2 до 200 символов')
-  const { groups, sectionId } = await groupsForSave(input)
+  const sectionId = typeof input?.sectionId === 'string' ? input.sectionId.trim() : ''
+  if (sectionId) await requireSection(sectionId)
+  const groups = readLessonGroups(input)
   const format = readFormat(input)
   const hasRuQ = !isBlankQuestions(input?.questions)
   const hasKkQ = !isBlankQuestions(input?.questionsKk)

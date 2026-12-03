@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api/index.js'
+import { BANDS, EMPTY_GROUPS } from '../../lib/bands.js'
 import { newId } from '../../lib/ids.js'
 import { dropStatsCache } from './platformStats.js'
+
+function initialGroups(band) {
+  if (band && BANDS.some((item) => item.id === band)) {
+    return { ...EMPTY_GROUPS, [band]: true }
+  }
+  return { ...EMPTY_GROUPS }
+}
 
 const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime', 'video/ogg']
 
@@ -178,14 +186,15 @@ export function useMaterialCatalog() {
 }
 
 // Редактор урока. После первого сохранения урок обновляется по savedId, а новый адрес подменяет /new.
-export function useLessonEditor(id, navigate, initialSectionId = '') {
+export function useLessonEditor(id, navigate, initialSectionId = '', initialBand = '') {
   const isNew = !id
   const [title, setTitle] = useState('')
   const [titleKk, setTitleKk] = useState('')
   const [contentLang, setContentLang] = useState('ru')
-  const [format, setFormat] = useState('slides')
+  const [format, setFormat] = useState('video')
   const [sections, setSections] = useState([])
   const [sectionId, setSectionId] = useState(initialSectionId)
+  const [groups, setGroups] = useState(() => initialGroups(initialBand))
   const [packs, setPacks] = useState(() => ({ ru: emptyPack(), kk: emptyPack() }))
   const savedId = useRef(id || null)
   const blobsRef = useRef({ ru: '', kk: '' })
@@ -225,8 +234,9 @@ export function useLessonEditor(id, navigate, initialSectionId = '') {
       setTitle('')
       setTitleKk('')
       setContentLang('ru')
-      setFormat('slides')
+      setFormat('video')
       setSectionId(initialSectionId)
+      setGroups(initialGroups(initialBand))
       setPacks({ ru: emptyPack(), kk: emptyPack() })
       setReady(true)
       return () => { alive = false }
@@ -250,6 +260,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '') {
       setTitleKk(kkPack.title ?? '')
       setFormat(lesson.format === 'video' ? 'video' : 'slides')
       if (lesson.section?.id) setSectionId(lesson.section.id)
+      setGroups({ ...EMPTY_GROUPS, ...(lesson.groups || {}) })
       setPacks({
         ru: packFromServer(lesson.id, 'ru', ruPack),
         kk: packFromServer(lesson.id, 'kk', kkPack),
@@ -258,7 +269,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '') {
       setReady(true)
     }).catch((err) => { if (alive) setError(err.message) })
     return () => { alive = false }
-  }, [id, isNew, initialSectionId])
+  }, [id, isNew, initialSectionId, initialBand])
 
   useEffect(() => () => {
     revokeBlobs()
@@ -396,6 +407,10 @@ export function useLessonEditor(id, navigate, initialSectionId = '') {
       setError('Сначала выберите раздел')
       return
     }
+    if (!BANDS.some((band) => groups[band.id])) {
+      setError('Отметьте хотя бы одну группу')
+      return
+    }
     if (statuses.ru === 'partial') {
       setError(format === 'video' ? 'Для русской версии загрузите видео и заполните тест' : 'Для русской версии заполните презентацию и тест')
       return
@@ -413,6 +428,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '') {
       titleKk,
       format,
       sectionId,
+      groups,
       questions: statuses.ru === 'ready' ? packs.ru.questions : [],
       questionsKk: statuses.kk === 'ready' ? packs.kk.questions : [],
     }
@@ -481,6 +497,8 @@ export function useLessonEditor(id, navigate, initialSectionId = '') {
     sections,
     sectionId,
     setSectionId,
+    groups,
+    setGroups,
     slides,
     setSlides,
     videoName,

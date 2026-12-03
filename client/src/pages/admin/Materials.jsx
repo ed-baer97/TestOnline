@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { GroupChecks, Notice } from '../../components/admin/ui.jsx'
-import { BANDS, EMPTY_GROUPS, groupLabels } from '../../lib/bands.js'
+import { BANDS, groupLabels } from '../../lib/bands.js'
 import { groupLessons } from '../../lib/lessons.js'
 import { blankFrame, blankQuestion, useLessonEditor, useMaterialCatalog, useMaterialList } from '../../state/admin/materials.js'
 import { useQuizList } from '../../state/host/quizzes.js'
@@ -28,11 +28,13 @@ function lessonSubtitle(lesson, lang, t) {
 
 function LessonRow({ lesson, index, total, prevId, nextId, sections, onMove, onReorder }) {
   const { lang, t } = useI18n()
+  const subtitle = lessonSubtitle(lesson, lang, t)
+  const groupsText = groupLabels(lesson.groups, t)
   return (
     <article className="lesson-card">
       <div>
         <h2>{index + 1}. {pick(lang, lesson.title, lesson.titleKk)}</h2>
-        <p className="muted">{lessonSubtitle(lesson, lang, t)}</p>
+        <p className="muted">{groupsText ? `${groupsText} · ${subtitle}` : subtitle}</p>
       </div>
       <div className="row-actions">
         <button className="ghost" type="button" disabled={index === 0} onClick={() => onReorder(lesson.id, -1, prevId)}>{t('Выше')}</button>
@@ -40,7 +42,7 @@ function LessonRow({ lesson, index, total, prevId, nextId, sections, onMove, onR
         <select value={lesson.section?.id || ''} onChange={(event) => event.target.value && onMove(lesson.id, event.target.value)}>
           {!lesson.section && <option value="">{t('В раздел…')}</option>}
           {sections.map((section) => (
-            <option key={section.id} value={section.id}>{section.name}</option>
+            <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
           ))}
         </select>
         <Link className="primary" to={`/admin/materials/${lesson.id}/play`}>{t('Открыть')}</Link>
@@ -144,28 +146,33 @@ export function MaterialList() {
   const { lessons, sections, error, createSection, saveSection, removeSection, moveLesson, reorderLesson } = useMaterialList()
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
-  const [groups, setGroups] = useState({ ...EMPTY_GROUPS, grades_5_9: true })
+  const [nameKk, setNameKk] = useState('')
   const [formError, setFormError] = useState('')
   const [drafts, setDrafts] = useState({})
+  const [bandFilters, setBandFilters] = useState({})
 
   function draftOf(section) {
-    return drafts[section.id] || { name: section.name, groups: section.groups }
+    return drafts[section.id] || { name: section.name || '', nameKk: section.nameKk || '' }
   }
 
   function patchDraft(section, patch) {
     setDrafts((current) => {
-      const base = current[section.id] || { name: section.name, groups: section.groups }
+      const base = current[section.id] || { name: section.name || '', nameKk: section.nameKk || '' }
       return { ...current, [section.id]: { ...base, ...patch } }
     })
+  }
+
+  function setSectionBand(sectionId, bandId) {
+    setBandFilters((current) => ({ ...current, [sectionId]: bandId }))
   }
 
   async function submitSection(event) {
     event.preventDefault()
     setFormError('')
     try {
-      await createSection({ name, groups })
+      await createSection({ name, nameKk })
       setName('')
-      setGroups({ ...EMPTY_GROUPS, grades_5_9: true })
+      setNameKk('')
       setCreating(false)
     } catch (err) {
       setFormError(err.message)
@@ -187,7 +194,8 @@ export function MaterialList() {
   }
 
   function dropSection(section) {
-    if (!window.confirm(t('Удалить раздел «{name}»? Уроки останутся без раздела.', { name: section.name }))) return
+    const label = pick(lang, section.name, section.nameKk)
+    if (!window.confirm(t('Удалить раздел «{name}»? Уроки останутся без раздела.', { name: label }))) return
     setFormError('')
     removeSection(section.id).catch((err) => setFormError(err.message))
   }
@@ -207,11 +215,13 @@ export function MaterialList() {
       {creating && (
         <form className="stack" onSubmit={submitSection}>
           <label>
-            {t('Название раздела')}
+            {t('Название, русский')}
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Солнечная система')} />
           </label>
-          <p className="muted">{t('Показывать в блоках')}</p>
-          <GroupChecks groups={groups} onChange={setGroups} />
+          <label>
+            {t('Название, қазақша')}
+            <input value={nameKk} onChange={(event) => setNameKk(event.target.value)} placeholder="Күн жүйесі" />
+          </label>
           <button className="primary" type="submit">{t('Создать раздел')}</button>
         </form>
       )}
@@ -222,12 +232,17 @@ export function MaterialList() {
           {sections.map((section) => {
             const draft = draftOf(section)
             const inside = visible?.filter((lesson) => lesson.section?.id === section.id) || []
-            const groupsText = groupLabels(section.groups, t)
+            const activeBand = bandFilters[section.id] || ''
+            const filtered = activeBand ? inside.filter((lesson) => lesson.groups?.[activeBand]) : inside
+            const groupsText = blockGroupLabels(inside, t)
+            const newLessonUrl = activeBand
+              ? `/admin/materials/new?section=${section.id}&band=${activeBand}`
+              : `/admin/materials/new?section=${section.id}`
             return (
               <details key={section.id}>
                 <summary>
                   <span className="summary-line">
-                    <span>{section.name}</span>
+                    <span>{pick(lang, section.name, section.nameKk)}</span>
                     <span className="muted">
                       {t('Уроков: {count}', { count: inside.length })}
                       {groupsText ? ` · ${groupsText}` : ''}
@@ -235,20 +250,48 @@ export function MaterialList() {
                   </span>
                 </summary>
                 <div className="stack">
-                  <div className="form-card-head">
-                    <span className="muted">{groupLabels(draft.groups, t) || t('Блоки не выбраны')}</span>
-                    <Link className="primary" to={`/admin/materials/new?section=${section.id}`}>{t('+ Урок')}</Link>
-                  </div>
                   <label>
-                    {t('Название')}
+                    {t('Название, русский')}
                     <input value={draft.name} onChange={(event) => patchDraft(section, { name: event.target.value })} />
                   </label>
-                  <GroupChecks groups={draft.groups} onChange={(next) => patchDraft(section, { groups: next })} />
+                  <label>
+                    {t('Название, қазақша')}
+                    <input value={draft.nameKk} onChange={(event) => patchDraft(section, { nameKk: event.target.value })} />
+                  </label>
                   <div className="row-actions">
                     <button className="primary" type="button" onClick={() => keepSection(section)}>{t('Сохранить раздел')}</button>
                     <button className="ghost" type="button" onClick={() => dropSection(section)}>{t('Удалить раздел')}</button>
                   </div>
-                  <SectionLessons items={inside} sections={sections} onMove={moveLesson} onReorder={reorderLesson} />
+                  <div className="form-card-head">
+                    <div className="tone-row" role="group" aria-label={t('Классы')}>
+                      <button
+                        className={`ghost ${!activeBand ? 'on' : ''}`}
+                        type="button"
+                        onClick={() => setSectionBand(section.id, '')}
+                      >
+                        {t('Все ({count})', { count: inside.length })}
+                      </button>
+                      {BANDS.map((band) => {
+                        const count = inside.filter((lesson) => lesson.groups?.[band.id]).length
+                        return (
+                          <button
+                            key={band.id}
+                            className={`ghost ${activeBand === band.id ? 'on' : ''}`}
+                            type="button"
+                            onClick={() => setSectionBand(section.id, band.id)}
+                          >
+                            {t(band.label)} ({count})
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <Link className="primary" to={newLessonUrl}>{t('+ Урок')}</Link>
+                  </div>
+                  {activeBand && filtered.length === 0 ? (
+                    <p className="muted">{t('В этой группе пока нет уроков.')}</p>
+                  ) : (
+                    <SectionLessons items={filtered} sections={sections} onMove={moveLesson} onReorder={reorderLesson} />
+                  )}
                 </div>
               </details>
             )
@@ -279,9 +322,9 @@ export function LessonEditor() {
   const [params] = useSearchParams()
   const {
     isNew, title, setTitle, titleKk, setTitleKk, contentLang, setContentLang, format, setFormat, sections, sectionId, setSectionId,
-    slides, setSlides, videoName, videoUrl, saving, uploadProgress, uploadingLang, statuses, hasContent,
+    groups, setGroups, slides, setSlides, videoName, videoUrl, saving, uploadProgress, uploadingLang, statuses, hasContent,
     questions, setQuestions, error, notice, ready, patchSlide, moveSlide, upload, pickVideo, removeVideo, clearVersion, save, remove,
-  } = useLessonEditor(id, navigate, params.get('section') || '')
+  } = useLessonEditor(id, navigate, params.get('section') || '', params.get('band') || '')
 
   function confirmRemove() {
     if (window.confirm(t('Удалить урок «{name}»?', { name: pick(lang, title, titleKk) }))) remove()
@@ -312,14 +355,15 @@ export function LessonEditor() {
         <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
           <option value="">{t('Выберите раздел')}</option>
           {sections.map((section) => (
-            <option key={section.id} value={section.id}>{section.name}</option>
+            <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
           ))}
         </select>
       </label>
-      {sectionId && <p className="muted">{groupLabels(sections.find((section) => section.id === sectionId)?.groups, t)}</p>}
+      <p className="muted">{t('Показывать классам')}</p>
+      <GroupChecks groups={groups} onChange={setGroups} />
       <div className="tone-row">
-        <button className={`ghost ${format === 'slides' ? 'on' : ''}`} type="button" onClick={() => setFormat('slides')}>{t('Презентация')}</button>
         <button className={`ghost ${format === 'video' ? 'on' : ''}`} type="button" onClick={() => setFormat('video')}>{t('Видео')}</button>
+        <button className={`ghost ${format === 'slides' ? 'on' : ''}`} type="button" onClick={() => setFormat('slides')}>{t('Презентация')}</button>
       </div>
       <div className="tone-row" role="group" aria-label={t('Язык версии')}>
         {[

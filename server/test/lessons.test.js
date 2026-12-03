@@ -286,37 +286,69 @@ test('урок: презентация, тест и видимость по гр
   assert.match(heavySlides.slides[0].dataUrl, /^data:image\/jpeg;base64,/)
 })
 
-test('раздел задаёт блоки урока', async () => {
+test('внутри одного раздела уроки имеют свои классы, видео и тесты, а у раздела есть RU/KK название', async () => {
   const lessons = await import('../src/services/lessons/index.js')
   const { ensureSuperAdmin } = await import('../src/services/accounts.js')
   const root = await ensureSuperAdmin()
   const section = await lessons.createLessonSection(root, {
     name: 'Планеты',
-    groups: { grades_5_9: true },
+    nameKk: 'Ғаламшарлар',
   })
-  const lesson = await lessons.createLesson(root, {
-    title: 'Меркурий',
+  assert.equal(section.name, 'Планеты')
+  assert.equal(section.nameKk, 'Ғаламшарлар')
+  assert.equal(section.groups, undefined)
+
+  await assert.rejects(
+    () => lessons.createLesson(root, {
+      title: 'Без классов',
+      format: 'video',
+      sectionId: section.id,
+      questions: [{ text: 'Q?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
+    }),
+    (error) => error.status === 400 && error.message === 'Отметьте хотя бы одну группу',
+  )
+
+  const junior = await lessons.createLesson(root, {
+    title: 'Меркурий 1-4',
+    format: 'video',
     sectionId: section.id,
-    slides: [{ kind: 'frame', tone: 'orbit', kicker: 'Слайд', title: 'Меркурий', lines: ['Ближайшая к Солнцу'] }],
+    groups: { grades_1_4: true },
     questions: [{ text: 'Это планета?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
   })
-  assert.equal(lesson.section.id, section.id)
-  assert.equal(lesson.section.name, 'Планеты')
-  assert.deepEqual(lesson.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
+  const middle = await lessons.createLesson(root, {
+    title: 'Меркурий 5-9',
+    format: 'video',
+    sectionId: section.id,
+    groups: { grades_5_9: true, students: true },
+    questions: [{ text: 'Ближе всех?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
+  })
+  assert.equal(junior.section.id, section.id)
+  assert.equal(junior.section.name, 'Планеты')
+  assert.equal(junior.section.nameKk, 'Ғаламшарлар')
+  assert.deepEqual(junior.groups, { grades_1_4: true, grades_5_9: false, grades_10_11: false, students: false })
+  assert.deepEqual(middle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: true })
 
   const updated = await lessons.updateLessonSection(root, section.id, {
-    name: 'Планеты',
-    groups: { grades_5_9: true, students: true },
+    name: 'Космос',
+    nameKk: 'Ғарыш',
   })
-  assert.equal(updated.groups.students, true)
-  const again = await lessons.getLesson(root, lesson.id)
-  assert.equal(again.groups.students, true)
-  assert.equal(again.section.name, 'Планеты')
+  assert.equal(updated.name, 'Космос')
+  assert.equal(updated.nameKk, 'Ғарыш')
+  const juniorAgain = await lessons.getLesson(root, junior.id)
+  assert.equal(juniorAgain.section.name, 'Космос')
+  assert.equal(juniorAgain.section.nameKk, 'Ғарыш')
+  assert.deepEqual(juniorAgain.groups, { grades_1_4: true, grades_5_9: false, grades_10_11: false, students: false })
+
+  const otherSection = await lessons.createLessonSection(root, { name: 'Звёзды' })
+  await lessons.assignLessonSection(root, middle.id, otherSection.id)
+  const movedMiddle = await lessons.getLesson(root, middle.id)
+  assert.equal(movedMiddle.section.id, otherSection.id)
+  assert.deepEqual(movedMiddle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: true })
 
   await lessons.deleteLessonSection(root, section.id)
-  const detached = await lessons.getLesson(root, lesson.id)
+  const detached = await lessons.getLesson(root, junior.id)
   assert.equal(detached.section, null)
-  assert.equal(detached.groups.students, true)
+  assert.equal(detached.groups.grades_1_4, true)
 })
 
 test('порядок уроков возрастает и допускает перестановку местами', async () => {
@@ -325,24 +357,26 @@ test('порядок уроков возрастает и допускает п�
   const root = await ensureSuperAdmin()
   const section = await lessons.createLessonSection(root, {
     name: 'Порядок видео',
-    groups: { grades_5_9: true },
   })
   const first = await lessons.createLesson(root, {
     title: 'Первый ролик',
     format: 'video',
     sectionId: section.id,
+    groups: { grades_5_9: true },
     questions: [{ text: 'Q1?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
   })
   const second = await lessons.createLesson(root, {
     title: 'Второй ролик',
     format: 'video',
     sectionId: section.id,
+    groups: { grades_5_9: true },
     questions: [{ text: 'Q2?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
   })
   const third = await lessons.createLesson(root, {
     title: 'Третий ролик',
     format: 'video',
     sectionId: section.id,
+    groups: { grades_5_9: true },
     questions: [{ text: 'Q3?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
   })
 

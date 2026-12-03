@@ -1,7 +1,6 @@
-import { groupNumbers } from '../domain/structure.js'
 import { db } from '../infrastructure/db/index.js'
 
-const FIELDS = 'id, name, sort_order, grades_1_4, grades_5_9, grades_10_11, students, created_at'
+const FIELDS = 'id, name, name_kk, sort_order, created_at'
 
 export async function listSections() {
   return db.all(`SELECT ${FIELDS} FROM lesson_sections ORDER BY sort_order, name`)
@@ -16,26 +15,26 @@ export async function nextSort() {
   return Number(row?.n || 0)
 }
 
-export async function insertSection({ id, name, sortOrder, groups, createdAt }) {
+export async function insertSection({ id, name, nameKk = '', sortOrder, createdAt }) {
   await db.run(
     `INSERT INTO lesson_sections (
-      id, name, sort_order, grades_1_4, grades_5_9, grades_10_11, students, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, name, name_kk, sort_order, created_at
+    ) VALUES (?, ?, ?, ?, ?)`,
     id,
     name,
+    nameKk,
     sortOrder,
-    ...groupNumbers(groups),
     createdAt,
   )
 }
 
-export async function updateSection(id, { name, groups }) {
+export async function updateSection(id, { name, nameKk = '' }) {
   await db.run(
     `UPDATE lesson_sections
-     SET name = ?, grades_1_4 = ?, grades_5_9 = ?, grades_10_11 = ?, students = ?
+     SET name = ?, name_kk = ?
      WHERE id = ?`,
     name,
-    ...groupNumbers(groups),
+    nameKk,
     id,
   )
 }
@@ -45,17 +44,9 @@ export async function deleteSection(id) {
   await db.run('DELETE FROM lesson_sections WHERE id = ?', id)
 }
 
-export async function lessonIdsInSection(sectionId) {
-  const rows = await db.all(
-    'SELECT lesson_id FROM lesson_section_lessons WHERE section_id = ? ORDER BY sort_order',
-    sectionId,
-  )
-  return rows.map((row) => row.lesson_id)
-}
-
 export async function listPlacements() {
   return db.all(
-    `SELECT link.lesson_id, link.section_id, section.name, section.sort_order
+    `SELECT link.lesson_id, link.section_id, section.name, section.name_kk, section.sort_order
      FROM lesson_section_lessons link
      JOIN lesson_sections section ON section.id = link.section_id`,
   )
@@ -63,7 +54,7 @@ export async function listPlacements() {
 
 export async function findPlacement(lessonId) {
   return db.get(
-    `SELECT link.lesson_id, link.section_id, section.name, section.sort_order
+    `SELECT link.lesson_id, link.section_id, section.name, section.name_kk, section.sort_order
      FROM lesson_section_lessons link
      JOIN lesson_sections section ON section.id = link.section_id
      WHERE link.lesson_id = ?`,
