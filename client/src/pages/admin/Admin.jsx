@@ -12,35 +12,57 @@ import Stats from '../host/Stats.jsx'
 import { PlatformStats } from './StatsPanel.jsx'
 import { useI18n } from '../../state/i18n.jsx'
 
-function tabsFor(role, t) {
-  const tab = (to, label, end = false) => ({ to, label: t(label), end })
+function navGroupsFor(role, t) {
+  const item = (to, label, end = false) => ({ to, label: t(label), end })
   if (role === 'super') {
     return [
-      tab('/admin', 'Обзор', true),
-      tab('/admin/stats', 'Статистика'),
-      tab('/admin/materials', 'Материалы'),
-      tab('/admin/quizzes', 'Квизы'),
-      tab('/admin/regions', 'Регионы'),
-      tab('/admin/staff', 'Админы'),
-      tab('/admin/learners', 'Тестируемые'),
+      {
+        label: t('Аналитика'),
+        items: [item('/admin', 'Обзор', true), item('/admin/stats', 'Статистика')],
+      },
+      {
+        label: t('Обучение и игры'),
+        items: [item('/admin/materials', 'Материалы'), item('/admin/quizzes', 'Квизы')],
+      },
+      {
+        label: t('Структура и доступ'),
+        items: [
+          item('/admin/regions', 'Регионы'),
+          item('/admin/staff', 'Админы'),
+          item('/admin/learners', 'Тестируемые'),
+        ],
+      },
     ]
   }
   if (role === 'regional') {
     return [
-      tab('/admin', 'Обзор', true),
-      tab('/admin/stats', 'Статистика'),
-      tab('/admin/organizations', 'Организации'),
-      tab('/admin/staff', 'Админы'),
-      tab('/admin/quizzes', 'Квизы'),
+      {
+        label: t('Аналитика'),
+        items: [item('/admin', 'Обзор', true), item('/admin/stats', 'Статистика')],
+      },
+      {
+        label: t('Обучение и игры'),
+        items: [item('/admin/quizzes', 'Квизы')],
+      },
+      {
+        label: t('Структура и доступ'),
+        items: [item('/admin/organizations', 'Организации'), item('/admin/staff', 'Админы')],
+      },
     ]
   }
   return [
-    tab('/admin', 'Обзор', true),
-    tab('/admin/stats', 'Статистика'),
-    tab('/admin/materials', 'Материалы'),
-    tab('/admin/classes', 'Классы'),
-    tab('/admin/learners', 'Тестируемые'),
-    tab('/admin/quizzes', 'Квизы'),
+    {
+      label: t('Аналитика'),
+      items: [item('/admin', 'Обзор', true), item('/admin/stats', 'Статистика')],
+    },
+    {
+      label: t('Обучение и игры'),
+      items: [item('/admin/materials', 'Материалы'), item('/admin/quizzes', 'Квизы')],
+    },
+    {
+      label: t('Структура и доступ'),
+      items: [item('/admin/classes', 'Классы'), item('/admin/learners', 'Тестируемые')],
+    },
   ]
 }
 
@@ -65,7 +87,7 @@ export default function Admin({ onLogout }) {
   if (!me) return <p className="center muted">{t('Загрузка…')}</p>
 
   return (
-    <AdminFrame me={me} onLogout={onLogout} tabs={tabsFor(me.role, t)}>
+    <AdminFrame me={me} onLogout={onLogout} navGroups={navGroupsFor(me.role, t)}>
       <Routes>
         <Route index element={<Overview />} />
         <Route path="stats/*" element={<PlatformStats me={me} />} />

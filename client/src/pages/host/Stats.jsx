@@ -1,7 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
-import { Brand } from '../../components/Brand.jsx'
 import { BarChart, RateList } from '../../components/charts.jsx'
-import { EnvControls } from '../../components/layout/topbar.jsx'
+import { PageHeader } from '../../components/kit.jsx'
+import { HostFrame } from '../../components/layout/HostFrame.jsx'
 import { formatCode, formatWhen, shortWhen } from '../../lib/format.js'
 import { useQuizStats } from '../../state/host/stats.js'
 import { useI18n } from '../../state/i18n.jsx'
@@ -50,22 +50,33 @@ export default function Stats({ onLogout, base = '/host/quiz', listTo = '/host',
   const { stats, error } = useQuizStats(id)
   const statsTo = (suffix = '') => `${base}/${id}/stats${suffix}`
 
+  const backTarget = listTo === '/host' ? '/host/quizzes' : listTo
+
   if (error) {
     const errBody = (
-      <>
+      <section className="stack">
         <p className="form-error">{t(error)}</p>
-        <Link to={listTo}>{t('К списку квизов')}</Link>
-      </>
+        <Link className="back-link" to={backTarget}>← {t('К списку квизов')}</Link>
+      </section>
     )
-    if (embedded) return <section className="stack">{errBody}</section>
-    return <main className="sheet">{errBody}</main>
+    if (embedded) return errBody
+    return <HostFrame onLogout={onLogout}>{errBody}</HostFrame>
   }
-  if (!stats) return <p className="center muted">{t('Загрузка…')}</p>
+  if (!stats) {
+    if (embedded) return <p className="center muted">{t('Загрузка…')}</p>
+    return <HostFrame onLogout={onLogout}><p className="center muted">{t('Загрузка…')}</p></HostFrame>
+  }
 
   const session = resultId ? stats.sessions.find((item) => item.id === resultId) : null
   const playerIndex = player == null ? -1 : Number(player)
   const person = session && Number.isInteger(playerIndex) ? session.players[playerIndex] : null
   const heading = person ? `${person.rank}. ${person.name}` : session ? launchLabel(session, lang, t) : stats.title
+  const crumbs = [
+    { to: backTarget, label: t('Квизы') },
+    { to: session ? statsTo() : undefined, label: stats.title },
+    session ? { to: person ? statsTo(`/${session.id}`) : undefined, label: launchLabel(session, lang, t) } : null,
+    person ? { label: `${person.rank}. ${person.name}` } : null,
+  ].filter(Boolean)
 
   const body = (
     <>
@@ -81,33 +92,32 @@ export default function Stats({ onLogout, base = '/host/quiz', listTo = '/host',
     </>
   )
 
+  const header = (
+    <PageHeader
+      crumbs={crumbs}
+      backTo={person && session ? statsTo(`/${session.id}`) : session ? statsTo() : backTarget}
+      backLabel={person && session ? 'К участникам запуска' : session ? 'Все запуски' : 'К квизам'}
+      title={heading}
+      actions={<Link className="ghost" to={`${base}/${id}`}>{t('Править')}</Link>}
+    />
+  )
+
   if (embedded) {
     return (
-      <section className="stack editor">
-        <p className="muted"><Link to={listTo}>{t('Квизы')}</Link> / {stats.title}</p>
-        <div className="section-head">
-          <h1>{heading}</h1>
-          <Link className="ghost" to={`${base}/${id}`}>{t('Править')}</Link>
-        </div>
+      <section className="stack">
+        {header}
         {body}
       </section>
     )
   }
 
   return (
-    <main className="sheet editor">
-      <header className="topbar">
-        <Brand to={listTo.startsWith('/admin') ? '/admin' : '/host'} />
-        <div className="top-actions">
-          <Link to={`${base}/${id}`}>{t('Править')}</Link>
-          <EnvControls />
-          <button className="ghost" type="button" onClick={onLogout}>{t('Выйти')}</button>
-        </div>
-      </header>
-      <p className="muted"><Link to={listTo}>{t('Квизы')}</Link> / {stats.title}</p>
-      <h1>{heading}</h1>
-      {body}
-    </main>
+    <HostFrame onLogout={onLogout}>
+      <section className="stack">
+        {header}
+        {body}
+      </section>
+    </HostFrame>
   )
 }
 

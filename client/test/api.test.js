@@ -4,7 +4,15 @@ import { api } from '../src/api/index.js'
 import { formatCode } from '../src/lib/format.js'
 import { newId } from '../src/lib/ids.js'
 import { groupLessons } from '../src/lib/lessons.js'
-import { lessonLockState, lessonTestState } from '../src/state/lessonView.js'
+import {
+  advanceSlideState,
+  canNavigateToSlide,
+  createVideoTracker,
+  evaluateVideoProgress,
+  lessonLockState,
+  lessonTestState,
+  maxAllowedSlide,
+} from '../src/state/lessonView.js'
 import { forgetPlayerToken, readHostToken, readPlayerToken, saveHostToken, savePlayerToken } from '../src/state/roomTokens.js'
 
 const calls = []
@@ -288,4 +296,129 @@ test('groupLessons группирует уроки по разделам, учи
       { key: '', title: '', ids: ['l1'] },
     ],
   )
+})
+
+test('презентация листается строго по порядку, назад можно, при предпросмотре ограничений нет', () => {
+  assert.equal(maxAllowedSlide(0, 0), 0)
+  assert.equal(maxAllowedSlide(1, 0), 0)
+  assert.equal(maxAllowedSlide(4, 0), 1)
+  assert.equal(maxAllowedSlide(4, 2), 3)
+  assert.equal(maxAllowedSlide(4, 0, true), 3)
+
+  assert.equal(canNavigateToSlide(2, 4, 0), false)
+  assert.equal(canNavigateToSlide(1, 4, 0), true)
+  assert.equal(canNavigateToSlide(-1, 4, 0), false)
+  assert.equal(canNavigateToSlide(4, 4, 3), false)
+  assert.equal(canNavigateToSlide(3, 4, 0, true), true)
+
+  let state = { index: 0, maxReached: 0, seen: new Set([0]) }
+  const blockedSkip = advanceSlideState(state, 2, 4)
+  assert.equal(blockedSkip.blocked, true)
+  assert.equal(blockedSkip.index, 0)
+  assert.equal(blockedSkip.maxReached, 0)
+
+  state = advanceSlideState(state, 1, 4)
+  assert.equal(state.blocked, false)
+  assert.equal(state.index, 1)
+  assert.equal(state.maxReached, 1)
+  assert.deepEqual([...state.seen], [0, 1])
+
+  // Назад можно вернуться в любой момент, и ранее открытый следующий слайд (2) остаётся доступен
+  state = advanceSlideState(state, 0, 4)
+  assert.equal(state.blocked, false)
+  assert.equal(state.index, 0)
+  assert.equal(state.maxReached, 1)
+
+  state = advanceSlideState(state, 2, 4)
+  assert.equal(state.blocked, false)
+  assert.equal(state.index, 2)
+  assert.equal(state.maxReached, 2)
+
+  state = advanceSlideState(state, 3, 4)
+  assert.equal(state.blocked, false)
+  assert.equal(state.maxReached, 3)
+  assert.deepEqual([...state.seen], [0, 1, 2, 3])
+
+  const free = advanceSlideState({ index: 0, maxReached: 0, seen: new Set([0]) }, 3, 4, true)
+  assert.equal(free.blocked, false)
+  assert.equal(free.index, 3)
+  assert.equal(free.maxReached, 0)
+})
+
+test('ролик запрещает перемотку вперёд до просмотра, разрешает назад и открывает тест только после досмотра', () => {
+  let tracker = createVideoTracker()
+
+  // Обычное воспроизведение с шагом ~1 сек
+  let res = evaluateVideoProgress(tracker, { type: 'play', currentTime: 0, duration: 20, nowMs: 1000 })
+  assert.equal(res.blocked, false)
+  tracker = res.tracker
+
+  for (let sec = 1; sec <= 5; sec += 1) {
+    res = evaluateVideoProgress(tracker, { type: 'timeupdate', currentTime: sec, duration: 20, paused: false, seeking: false, nowMs: 1000 + sec * 1000 })
+    assert.equal(res.blocked, false)
+    assert.equal(res.watched, false)
+    tracker = res.tracker
+  }
+  assert.equal(tracker.maxTime, 5)
+
+  // Перемотка назад и обратно в уже просмотренную область разрешена и не сбрасывает maxTime
+  res = evaluateVideoProgress(tracker, { type: 'seeking', currentTime: 2, duration: 20, nowMs: 7000 })
+  assert.equal(res.blocked, false)
+  assert.equal(res.revertTo, null)
+  tracker = res.tracker
+  assert.equal(tracker.maxTime, 5)
+
+  res = evaluateVideoProgress(tracker, { type: 'seeked', currentTime: 4.8, duration: 20, nowMs: 7500 })
+  assert.equal(res.blocked, false)
+  tracker = res.tracker
+
+  // Попытка перемотки вперёд дальше просмотренного отбрасывается к maxTime
+  for (const type of ['seeking', 'seeked', 'play']) {
+    res = evaluateVideoProgress(tracker, { type, currentTime: 12, duration: 20, nowMs: 8000 })
+    assert.equal(res.blocked, true, type)
+    assert.equal(res.revertTo, 5, type)
+    assert.equal(res.watched, false, type)
+  }
+
+  // Скачок на паузе или резкий скачок при воспроизведении (например, перемотка клавишей/скриптом) блокируется
+  res = evaluateVideoProgress(tracker, { type: 'timeupdate', currentTime: 15, duration: 20, paused: true, nowMs: 9000 })
+  assert.equal(res.blocked, true)
+  assert.equal(res.revertTo, 5)
+
+  res = evaluateVideoProgress(tracker, { type: 'timeupdate', currentTime: 18, duration: 20, paused: false, seeking: false, nowMs: 9500 })
+  assert.equal(res.blocked, true)
+  assert.equal(res.revertTo, 5)
+
+  // Преждевременный ended не засчитывает просмотр
+  res = evaluateVideoProgress(tracker, { type: 'ended', currentTime: 20, duration: 20, nowMs: 10000 })
+  assert.equal(res.blocked, true)
+  assert.equal(res.watched, false)
+  assert.equal(res.revertTo, 5)
+
+  // Досматриваем до конца — тест открывается
+  for (let sec = 6; sec <= 20; sec += 1) {
+    res = evaluateVideoProgress(tracker, { type: 'timeupdate', currentTime: sec, duration: 20, paused: false, seeking: false, nowMs: 10000 + (sec - 5) * 1000 })
+    tracker = res.tracker
+  }
+  assert.equal(res.watched, true)
+
+  res = evaluateVideoProgress(tracker, { type: 'ended', currentTime: 20, duration: 20, nowMs: 26000 })
+  assert.equal(res.blocked, false)
+  assert.equal(res.watched, true)
+
+  // После досмотра (и в режиме предпросмотра) можно свободно перематывать
+  res = evaluateVideoProgress(tracker, { type: 'seeking', currentTime: 1, duration: 20, nowMs: 27000 })
+  assert.equal(res.blocked, false)
+  assert.equal(res.watched, true)
+
+  const previewSeek = evaluateVideoProgress(createVideoTracker(), { type: 'seeking', currentTime: 19, duration: 20, nowMs: 1000 }, { freeBrowse: true })
+  assert.equal(previewSeek.blocked, false)
+  assert.equal(previewSeek.watched, true)
+
+  // Короткий 1-секундный ролик корректно открывает тест
+  let shortTracker = createVideoTracker()
+  shortTracker = evaluateVideoProgress(shortTracker, { type: 'timeupdate', currentTime: 0.8, duration: 1, paused: false, nowMs: 1000 }).tracker
+  const shortEnd = evaluateVideoProgress(shortTracker, { type: 'ended', currentTime: 1, duration: 1, nowMs: 1200 })
+  assert.equal(shortEnd.blocked, false)
+  assert.equal(shortEnd.watched, true)
 })

@@ -1,6 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { GroupChecks, Notice } from '../../components/admin/ui.jsx'
+import { Drawer } from '../../components/Drawer.jsx'
+import { PageHeader, SearchBox } from '../../components/kit.jsx'
+import { Slide } from '../../components/lesson/Slide.jsx'
+import { GroupChecks } from '../../components/admin/ui.jsx'
 import { BANDS, groupLabels } from '../../lib/bands.js'
 import { groupLessons } from '../../lib/lessons.js'
 import { blankFrame, blankQuestion, useLessonEditor, useMaterialCatalog, useMaterialList } from '../../state/admin/materials.js'
@@ -37,8 +40,8 @@ function LessonRow({ lesson, index, total, prevId, nextId, sections, onMove, onR
         <p className="muted">{groupsText ? `${groupsText} · ${subtitle}` : subtitle}</p>
       </div>
       <div className="row-actions">
-        <button className="ghost" type="button" disabled={index === 0} onClick={() => onReorder(lesson.id, -1, prevId)}>{t('Выше')}</button>
-        <button className="ghost" type="button" disabled={index === total - 1} onClick={() => onReorder(lesson.id, 1, nextId)}>{t('Ниже')}</button>
+        <button className="ghost small" type="button" disabled={index === 0} onClick={() => onReorder(lesson.id, -1, prevId)}>{t('Выше')}</button>
+        <button className="ghost small" type="button" disabled={index === total - 1} onClick={() => onReorder(lesson.id, 1, nextId)}>{t('Ниже')}</button>
         <select value={lesson.section?.id || ''} onChange={(event) => event.target.value && onMove(lesson.id, event.target.value)}>
           {!lesson.section && <option value="">{t('В раздел…')}</option>}
           {sections.map((section) => (
@@ -94,30 +97,60 @@ function CatalogCard({ lesson, index }) {
 export function MaterialCatalog() {
   const { lang, t } = useI18n()
   const { lessons, error } = useMaterialCatalog()
-  const visible = lessons?.filter((lesson) => lesson.languages?.[lang]) || []
-  const hiddenByLang = Boolean(lessons?.length && visible.length === 0)
+  const [query, setQuery] = useState('')
+  const [bandFilter, setBandFilter] = useState('')
+
+  const byLang = lessons?.filter((lesson) => lesson.languages?.[lang]) || []
+  const needle = query.trim().toLowerCase()
+  const visible = byLang.filter((lesson) => {
+    if (bandFilter && !lesson.groups?.[bandFilter]) return false
+    if (!needle) return true
+    const text = `${lesson.title || ''} ${lesson.titleKk || ''} ${lesson.section?.name || ''} ${lesson.section?.nameKk || ''}`.toLowerCase()
+    return text.includes(needle)
+  })
+  const hiddenByLang = Boolean(lessons?.length && byLang.length === 0)
   const blocks = groupLessons(visible, lang)
 
   return (
     <section className="stack">
-      <div className="section-head">
-        <h1>{t('Материалы')}</h1>
-      </div>
+      <PageHeader title={t('Материалы')} />
       {error && <p className="form-error">{t(error)}</p>}
       {lessons === null && !error && <p className="muted">{t('Загрузка…')}</p>}
+      {lessons && byLang.length > 0 && (
+        <div className="toolbar-card">
+          <div className="toolbar-row">
+            <div className="tone-row" role="group" aria-label={t('Классы')}>
+              <button className={`ghost small ${!bandFilter ? 'on' : ''}`} type="button" onClick={() => setBandFilter('')}>{t('Все')}</button>
+              {BANDS.map((band) => (
+                <button
+                  key={band.id}
+                  className={`ghost small ${bandFilter === band.id ? 'on' : ''}`}
+                  type="button"
+                  onClick={() => setBandFilter(band.id)}
+                >
+                  {t(band.label)}
+                </button>
+              ))}
+            </div>
+            <SearchBox value={query} onChange={setQuery} placeholder="Поиск урока" />
+          </div>
+        </div>
+      )}
       {lessons && visible.length === 0 && (
-        <p className="muted">{t(hiddenByLang ? 'В этом языке пока нет уроков.' : 'Нет уроков')}</p>
+        <p className="muted">{t(hiddenByLang ? 'В этом языке пока нет уроков.' : byLang.length ? 'Ничего не найдено' : 'Нет уроков')}</p>
       )}
       {blocks.length === 1 && !blocks[0].title ? (
-        blocks[0].lessons.map((lesson, index) => (
-          <CatalogCard key={lesson.id} lesson={lesson} index={index} />
-        ))
+        <div className="lesson-grid">
+          {blocks[0].lessons.map((lesson, index) => (
+            <CatalogCard key={lesson.id} lesson={lesson} index={index} />
+          ))}
+        </div>
       ) : blocks.length > 0 && (
         <div className="accordion">
           {blocks.map((block) => {
             const groupsText = blockGroupLabels(block.lessons, t)
             return (
-              <details key={block.key || 'loose'} open={blocks.length === 1 || undefined}>
+              <details key={block.key || 'loose'} open={blocks.length === 1 || Boolean(needle || bandFilter) || undefined}>
                 <summary>
                   <span className="summary-line">
                     <span>{block.title || t('Без раздела')}</span>
@@ -127,7 +160,7 @@ export function MaterialCatalog() {
                     </span>
                   </span>
                 </summary>
-                <div className="stack">
+                <div className="lesson-grid">
                   {block.lessons.map((lesson, index) => (
                     <CatalogCard key={lesson.id} lesson={lesson} index={index} />
                   ))}
@@ -145,11 +178,14 @@ export function MaterialList() {
   const { lang, t } = useI18n()
   const { lessons, sections, error, createSection, saveSection, removeSection, moveLesson, reorderLesson } = useMaterialList()
   const [creating, setCreating] = useState(false)
+  const [editingSectionId, setEditingSectionId] = useState('')
   const [name, setName] = useState('')
   const [nameKk, setNameKk] = useState('')
   const [formError, setFormError] = useState('')
   const [drafts, setDrafts] = useState({})
   const [bandFilters, setBandFilters] = useState({})
+  const [query, setQuery] = useState('')
+  const [globalBand, setGlobalBand] = useState('')
 
   function draftOf(section) {
     return drafts[section.id] || { name: section.name || '', nameKk: section.nameKk || '' }
@@ -188,6 +224,7 @@ export function MaterialList() {
         delete next[section.id]
         return next
       })
+      setEditingSectionId('')
     } catch (err) {
       setFormError(err.message)
     }
@@ -197,41 +234,63 @@ export function MaterialList() {
     const label = pick(lang, section.name, section.nameKk)
     if (!window.confirm(t('Удалить раздел «{name}»? Уроки останутся без раздела.', { name: label }))) return
     setFormError('')
-    removeSection(section.id).catch((err) => setFormError(err.message))
+    removeSection(section.id)
+      .then(() => setEditingSectionId(''))
+      .catch((err) => setFormError(err.message))
   }
 
-  const visible = lessons?.filter((lesson) => lesson.languages?.[lang])
-  const hiddenByLang = Boolean(lessons?.length && visible?.length === 0)
+  const byLang = lessons?.filter((lesson) => lesson.languages?.[lang])
+  const needle = query.trim().toLowerCase()
+  const visible = byLang?.filter((lesson) => {
+    if (globalBand && !lesson.groups?.[globalBand]) return false
+    if (!needle) return true
+    const text = `${lesson.title || ''} ${lesson.titleKk || ''}`.toLowerCase()
+    return text.includes(needle)
+  })
+  const hiddenByLang = Boolean(lessons?.length && byLang?.length === 0)
   const loose = visible?.filter((lesson) => !lesson.section) || []
+  const editingSection = sections.find((item) => item.id === editingSectionId) || null
 
   return (
     <section className="stack">
-      <div className="section-head">
-        <h1>{t('Материалы')}</h1>
-        <button className="primary" type="button" onClick={() => setCreating((value) => !value)}>{t('Новый раздел')}</button>
-      </div>
+      <PageHeader
+        title={t('Материалы')}
+        actions={(
+          <>
+            <button className="ghost" type="button" onClick={() => setCreating(true)}>{t('Новый раздел')}</button>
+            <Link className="primary" to="/admin/materials/new">{t('+ Новый урок')}</Link>
+          </>
+        )}
+      />
       {error && <p className="form-error">{t(error)}</p>}
       {formError && <p className="form-error">{t(formError)}</p>}
-      {creating && (
-        <form className="stack" onSubmit={submitSection}>
-          <label>
-            {t('Название, русский')}
-            <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Солнечная система')} />
-          </label>
-          <label>
-            {t('Название, қазақша')}
-            <input value={nameKk} onChange={(event) => setNameKk(event.target.value)} placeholder="Күн жүйесі" />
-          </label>
-          <button className="primary" type="submit">{t('Создать раздел')}</button>
-        </form>
+      {lessons && lessons.length > 0 && (
+        <div className="toolbar-card">
+          <div className="toolbar-row">
+            <div className="tone-row" role="group" aria-label={t('Классы')}>
+              <button className={`ghost small ${!globalBand ? 'on' : ''}`} type="button" onClick={() => setGlobalBand('')}>{t('Все')}</button>
+              {BANDS.map((band) => (
+                <button
+                  key={band.id}
+                  className={`ghost small ${globalBand === band.id ? 'on' : ''}`}
+                  type="button"
+                  onClick={() => setGlobalBand(band.id)}
+                >
+                  {t(band.label)}
+                </button>
+              ))}
+            </div>
+            <SearchBox value={query} onChange={setQuery} placeholder="Поиск урока" />
+          </div>
+        </div>
       )}
       {lessons === null && !error && <p className="muted">{t('Загрузка…')}</p>}
       {hiddenByLang && <p className="muted">{t('В этом языке пока нет уроков.')}</p>}
       {(sections.length > 0 || loose.length > 0) && (
         <div className="accordion">
           {sections.map((section) => {
-            const draft = draftOf(section)
             const inside = visible?.filter((lesson) => lesson.section?.id === section.id) || []
+            if ((needle || globalBand) && inside.length === 0) return null
             const activeBand = bandFilters[section.id] || ''
             const filtered = activeBand ? inside.filter((lesson) => lesson.groups?.[activeBand]) : inside
             const groupsText = blockGroupLabels(inside, t)
@@ -239,7 +298,7 @@ export function MaterialList() {
               ? `/admin/materials/new?section=${section.id}&band=${activeBand}`
               : `/admin/materials/new?section=${section.id}`
             return (
-              <details key={section.id}>
+              <details key={section.id} open={Boolean(needle || globalBand) || sections.length === 1 || undefined}>
                 <summary>
                   <span className="summary-line">
                     <span>{pick(lang, section.name, section.nameKk)}</span>
@@ -250,22 +309,10 @@ export function MaterialList() {
                   </span>
                 </summary>
                 <div className="stack">
-                  <label>
-                    {t('Название, русский')}
-                    <input value={draft.name} onChange={(event) => patchDraft(section, { name: event.target.value })} />
-                  </label>
-                  <label>
-                    {t('Название, қазақша')}
-                    <input value={draft.nameKk} onChange={(event) => patchDraft(section, { nameKk: event.target.value })} />
-                  </label>
-                  <div className="row-actions">
-                    <button className="primary" type="button" onClick={() => keepSection(section)}>{t('Сохранить раздел')}</button>
-                    <button className="ghost" type="button" onClick={() => dropSection(section)}>{t('Удалить раздел')}</button>
-                  </div>
                   <div className="form-card-head">
                     <div className="tone-row" role="group" aria-label={t('Классы')}>
                       <button
-                        className={`ghost ${!activeBand ? 'on' : ''}`}
+                        className={`ghost small ${!activeBand ? 'on' : ''}`}
                         type="button"
                         onClick={() => setSectionBand(section.id, '')}
                       >
@@ -276,7 +323,7 @@ export function MaterialList() {
                         return (
                           <button
                             key={band.id}
-                            className={`ghost ${activeBand === band.id ? 'on' : ''}`}
+                            className={`ghost small ${activeBand === band.id ? 'on' : ''}`}
                             type="button"
                             onClick={() => setSectionBand(section.id, band.id)}
                           >
@@ -285,7 +332,12 @@ export function MaterialList() {
                         )
                       })}
                     </div>
-                    <Link className="primary" to={newLessonUrl}>{t('+ Урок')}</Link>
+                    <div className="row-actions">
+                      <button className="ghost small" type="button" onClick={() => setEditingSectionId(section.id)}>
+                        {t('Настроить раздел')}
+                      </button>
+                      <Link className="primary" to={newLessonUrl}>{t('+ Урок')}</Link>
+                    </div>
                   </div>
                   {activeBand && filtered.length === 0 ? (
                     <p className="muted">{t('В этой группе пока нет уроков.')}</p>
@@ -297,7 +349,7 @@ export function MaterialList() {
             )
           })}
           {loose.length > 0 && (
-            <details>
+            <details open={Boolean(needle || globalBand) || undefined}>
               <summary>
                 <span className="summary-line">
                   <span>{t('Без раздела')}</span>
@@ -311,6 +363,46 @@ export function MaterialList() {
           )}
         </div>
       )}
+
+      <Drawer open={creating} onClose={() => setCreating(false)} title={t('Новый раздел')}>
+        <form className="stack" onSubmit={submitSection}>
+          <label>
+            {t('Название, русский')}
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Солнечная система')} />
+          </label>
+          <label>
+            {t('Название, қазақша')}
+            <input value={nameKk} onChange={(event) => setNameKk(event.target.value)} placeholder="Күн жүйесі" />
+          </label>
+          <button className="primary" type="submit">{t('Создать раздел')}</button>
+        </form>
+      </Drawer>
+
+      <Drawer
+        open={Boolean(editingSection)}
+        onClose={() => setEditingSectionId('')}
+        title={editingSection ? pick(lang, editingSection.name, editingSection.nameKk) : t('Раздел')}
+      >
+        {editingSection && (() => {
+          const draft = draftOf(editingSection)
+          return (
+            <div className="stack">
+              <label>
+                {t('Название, русский')}
+                <input value={draft.name} onChange={(event) => patchDraft(editingSection, { name: event.target.value })} />
+              </label>
+              <label>
+                {t('Название, қазақша')}
+                <input value={draft.nameKk} onChange={(event) => patchDraft(editingSection, { nameKk: event.target.value })} />
+              </label>
+              <div className="row-actions">
+                <button className="primary" type="button" onClick={() => keepSection(editingSection)}>{t('Сохранить раздел')}</button>
+                <button className="ghost" type="button" onClick={() => dropSection(editingSection)}>{t('Удалить раздел')}</button>
+              </div>
+            </div>
+          )
+        })()}
+      </Drawer>
     </section>
   )
 }
@@ -325,6 +417,9 @@ export function LessonEditor() {
     groups, setGroups, slides, setSlides, videoName, videoUrl, saving, uploadProgress, uploadingLang, statuses, hasContent,
     questions, setQuestions, error, notice, ready, patchSlide, moveSlide, upload, pickVideo, removeVideo, clearVersion, save, remove,
   } = useLessonEditor(id, navigate, params.get('section') || '', params.get('band') || '')
+  const [activePane, setActivePane] = useState('settings')
+  const [slideIndex, setSlideIndex] = useState(0)
+  const [questionIndex, setQuestionIndex] = useState(0)
 
   function confirmRemove() {
     if (window.confirm(t('Удалить урок «{name}»?', { name: pick(lang, title, titleKk) }))) remove()
@@ -332,205 +427,437 @@ export function LessonEditor() {
 
   if (!ready && !error) return <p className="muted">{t('Загрузка…')}</p>
 
+  const effectivePane = format === 'video' && activePane === 'slide'
+    ? 'video'
+    : format === 'slides' && activePane === 'video'
+      ? 'slide'
+      : activePane
+
+  const safeSlideIndex = Math.min(slideIndex, Math.max(0, slides.length - 1))
+  const safeQuestionIndex = Math.min(questionIndex, Math.max(0, questions.length - 1))
+  const currentSlide = slides[safeSlideIndex] || null
+  const currentQuestion = questions[safeQuestionIndex] || null
+  const lessonHeading = pick(lang, title, titleKk) || t(isNew ? 'Новый урок' : 'Урок')
+
+  const previewSlide = currentSlide
+    ? (currentSlide.kind === 'frame'
+      ? {
+          ...currentSlide,
+          title: currentSlide.title || t('Заголовок'),
+          lines: currentSlide.lines.filter((line) => line.trim()),
+        }
+      : currentSlide)
+    : null
+
+  function addSlide() {
+    const nextIdx = slides.length
+    setSlides((current) => [...current, blankFrame()])
+    setSlideIndex(nextIdx)
+    setActivePane('slide')
+  }
+
+  function addQuestion() {
+    const nextIdx = questions.length
+    setQuestions((current) => [...current, blankQuestion()])
+    setQuestionIndex(nextIdx)
+    setActivePane('question')
+  }
+
+  function stepSlide(slideId, direction) {
+    const idx = slides.findIndex((item) => item.id === slideId)
+    const nextIdx = idx + direction
+    if (nextIdx < 0 || nextIdx >= slides.length) return
+    moveSlide(slideId, direction)
+    setSlideIndex(nextIdx)
+  }
+
+  function removeSlide(slideId) {
+    if (slides.length <= 1) return
+    setSlides((current) => current.filter((item) => item.id !== slideId))
+    setSlideIndex((current) => Math.max(0, current - 1))
+  }
+
+  function removeQuestion(questionId) {
+    if (questions.length <= 1) return
+    setQuestions((current) => current.filter((item) => item.id !== questionId))
+    setQuestionIndex((current) => Math.max(0, current - 1))
+  }
+
+  function statusLabel(code) {
+    const st = statuses[code]
+    if (st === 'ready') return t('Загружено')
+    if (st === 'partial') return t('Не завершено')
+    return t('Пусто')
+  }
+
   return (
     <form className="stack" onSubmit={save}>
-      <div className="section-head">
-        <h1>{t(isNew ? 'Новый урок' : 'Урок')}</h1>
+      <PageHeader
+        crumbs={[
+          { to: '/admin/materials', label: t('Материалы') },
+          { label: lessonHeading },
+        ]}
+        backTo="/admin/materials"
+        backLabel="К материалам"
+        title={t(isNew ? 'Новый урок' : 'Редактор урока')}
+      />
+
+      <div className="editor-sticky-bar">
         <div className="row-actions">
-          {!isNew && <Link className="ghost" to={`/admin/materials/${id}/play`}>{t('Открыть')}</Link>}
+          <div className="tone-row" role="group" aria-label={t('Язык версии')}>
+            {[
+              { code: 'ru', label: 'Рус' },
+              { code: 'kk', label: 'Қаз' },
+            ].map((item) => (
+              <button
+                key={item.code}
+                className={`ghost small ${contentLang === item.code ? 'on' : ''}`}
+                type="button"
+                onClick={() => setContentLang(item.code)}
+              >
+                {item.label} · {statusLabel(item.code)}
+              </button>
+            ))}
+          </div>
+          {error && <span className="form-error">{t(error)}</span>}
+          {notice && <span className="saved">{t(notice)}</span>}
+        </div>
+        <div className="row-actions">
+          {!isNew && <Link className="ghost" to={`/admin/materials/${id}/play`}>{t('Предпросмотр')}</Link>}
           {!isNew && <button className="ghost" type="button" onClick={confirmRemove}>{t('Удалить')}</button>}
+          <button className="primary" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить урок')}</button>
         </div>
       </div>
-      <Notice error={error} notice={notice} />
-      <label>
-        {t('Название, русский')}
-        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t('Солнечная система')} />
-      </label>
-      <label>
-        {t('Название, қазақша')}
-        <input value={titleKk} onChange={(event) => setTitleKk(event.target.value)} placeholder="Күн жүйесі" />
-      </label>
-      <label>
-        {t('Раздел')}
-        <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
-          <option value="">{t('Выберите раздел')}</option>
-          {sections.map((section) => (
-            <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
-          ))}
-        </select>
-      </label>
-      <p className="muted">{t('Показывать классам')}</p>
-      <GroupChecks groups={groups} onChange={setGroups} />
-      <div className="tone-row">
-        <button className={`ghost ${format === 'video' ? 'on' : ''}`} type="button" onClick={() => setFormat('video')}>{t('Видео')}</button>
-        <button className={`ghost ${format === 'slides' ? 'on' : ''}`} type="button" onClick={() => setFormat('slides')}>{t('Презентация')}</button>
-      </div>
-      <div className="tone-row" role="group" aria-label={t('Язык версии')}>
-        {[
-          { code: 'ru', label: 'Русская версия' },
-          { code: 'kk', label: 'Казахская версия' },
-        ].map((item) => {
-          const status = statuses[item.code]
-          const stateText = status === 'ready' ? t('Загружено') : status === 'partial' ? t('Не завершено') : t('Не загружено')
-          return (
-            <button
-              key={item.code}
-              className={`ghost ${contentLang === item.code ? 'on' : ''}`}
-              type="button"
-              onClick={() => setContentLang(item.code)}
-            >
-              {t(item.label)} ({stateText})
-            </button>
-          )
-        })}
-        {hasContent && (
-          <button className="ghost" type="button" onClick={clearVersion}>{t('Очистить версию')}</button>
-        )}
-      </div>
-      {format === 'video' ? (
-        <section className="stack">
-          <div className="section-head">
-            <h2>{t('Видео')}</h2>
-            <div className="row-actions">
-              {videoName && (
-                <button className="ghost" type="button" onClick={removeVideo}>{t('Удалить ролик')}</button>
-              )}
-              <label className="primary file-button">
-                {t(videoName ? 'Заменить ролик' : 'Загрузить ролик')}
-                <input className="sr-only" type="file" accept="video/mp4,video/webm,video/quicktime,video/ogg" onChange={pickVideo} />
-              </label>
+
+      <div className="editor-split">
+        <aside className="editor-outline">
+          <button
+            type="button"
+            className={`outline-item ${effectivePane === 'settings' ? 'active' : ''}`}
+            onClick={() => setActivePane('settings')}
+          >
+            <strong>{t('Общие настройки')}</strong>
+            <span className="muted">{t(format === 'video' ? 'Видео' : 'Презентация')}</span>
+          </button>
+
+          <div className="outline-section">
+            <div className="outline-head">
+              <span>{t('Материал')}</span>
+              {format === 'slides' && <em>{slides.length}</em>}
             </div>
-          </div>
-          {videoName && <p className="muted">{videoName}</p>}
-          {uploadProgress != null && (
-            <div className="upload-progress">
-              <p className="muted">
-                {t('Загрузка видео {percent}%', { percent: uploadProgress })}
-                {uploadingLang ? ` · ${t(uploadingLang === 'kk' ? 'Казахская версия' : 'Русская версия')}` : ''}
-              </p>
-              <div className="upload-track" role="progressbar" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={t('Загрузка видео')}>
-                <div style={{ width: `${uploadProgress}%` }} />
-              </div>
-            </div>
-          )}
-          {videoUrl && <video key={`${contentLang}-${videoUrl}`} className="lesson-video" src={videoUrl} controls playsInline />}
-        </section>
-      ) : (
-      <section className="stack">
-        <div className="section-head">
-          <h2>{t('Презентация')}</h2>
-          <div className="row-actions">
-            <button className="ghost" type="button" onClick={() => setSlides((current) => [...current, blankFrame()])}>{t('Текстовый слайд')}</button>
-            <label className="primary file-button">
-              {t('Загрузить презентацию')}
-              <input className="sr-only" type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" onChange={upload} />
-            </label>
-          </div>
-        </div>
-        {slides.map((slide, index) => (
-          <article className="question-card slide-editor" key={slide.id}>
-            <header>
-              <strong>{t('Слайд {n}', { n: index + 1 })}</strong>
-              <div className="row-actions">
-                <button className="ghost" type="button" onClick={() => moveSlide(slide.id, -1)}>{t('Выше')}</button>
-                <button className="ghost" type="button" onClick={() => moveSlide(slide.id, 1)}>{t('Ниже')}</button>
-                <button className="ghost" type="button" onClick={() => setSlides((current) => current.filter((item) => item.id !== slide.id))}>{t('Удалить')}</button>
-              </div>
-            </header>
-            {slide.kind === 'image' ? (
-              <>
-                {(slide.dataUrl || slide.imageUrl) && <img src={slide.dataUrl || slide.imageUrl} alt="" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 16 }} />}
-                <label>
-                  {t('Подпись')}
-                  <input value={slide.caption || ''} onChange={(event) => patchSlide(slide.id, { caption: event.target.value })} />
-                </label>
-              </>
+            {format === 'video' ? (
+              <button
+                type="button"
+                className={`outline-item ${effectivePane === 'video' ? 'active' : ''}`}
+                onClick={() => setActivePane('video')}
+              >
+                <strong>{t('Видеоролик')}</strong>
+                <span className="muted">{videoName || t('Не загружен')}</span>
+              </button>
             ) : (
               <>
-                <div className="tone-row">
-                  {TONES.map((tone) => (
+                <div className="outline-list">
+                  {slides.map((slide, index) => (
                     <button
-                      key={tone.id}
-                      className={`ghost ${slide.tone === tone.id ? 'on' : ''}`}
+                      key={slide.id}
                       type="button"
-                      onClick={() => patchSlide(slide.id, { tone: tone.id })}
+                      className={`outline-item ${effectivePane === 'slide' && safeSlideIndex === index ? 'active' : ''}`}
+                      onClick={() => { setSlideIndex(index); setActivePane('slide') }}
                     >
-                      {t(tone.label)}
+                      <span>{index + 1}. {slide.title || slide.caption || t('Слайд {n}', { n: index + 1 })}</span>
                     </button>
                   ))}
                 </div>
-                <label>
-                  {t('Подпись')}
-                  <input value={slide.kicker || ''} onChange={(event) => patchSlide(slide.id, { kicker: event.target.value })} placeholder={t('Слайд 1')} />
-                </label>
-                <label>
-                  {t('Заголовок')}
-                  <input value={slide.title} onChange={(event) => patchSlide(slide.id, { title: event.target.value })} />
-                </label>
-                <label>
-                  {t('Текст, каждая строка отдельно')}
-                  <textarea
-                    value={slide.lines.join('\n')}
-                    onChange={(event) => patchSlide(slide.id, { lines: event.target.value.split('\n') })}
-                  />
-                </label>
-                {(slide.dataUrl || slide.imageUrl) && <img src={slide.dataUrl || slide.imageUrl} alt="" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 16 }} />}
+                <div className="outline-actions">
+                  <button className="ghost small" type="button" onClick={addSlide}>+ {t('Текстовый слайд')}</button>
+                  <label className="ghost small file-button">
+                    {t('Загрузить презентацию')}
+                    <input
+                      className="sr-only"
+                      type="file"
+                      accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                      onChange={(event) => {
+                        setSlideIndex(0)
+                        setActivePane('slide')
+                        upload(event)
+                      }}
+                    />
+                  </label>
+                </div>
               </>
             )}
-          </article>
-        ))}
-      </section>
-      )}
-      <section className="stack">
-        <div className="section-head">
-          <h2>{t('Тест')}</h2>
-          <button className="ghost" type="button" onClick={() => setQuestions((current) => [...current, blankQuestion()])}>{t('Вопрос')}</button>
-        </div>
-        {questions.map((question, questionIndex) => (
-          <article className="question-card" key={question.id}>
-            <header>
-              <strong>{t('Вопрос {n}', { n: questionIndex + 1 })}</strong>
-              <button className="ghost" type="button" onClick={() => setQuestions((current) => current.filter((item) => item.id !== question.id))}>{t('Удалить')}</button>
-            </header>
-            <label>
-              {t('Текст')}
-              <textarea
-                rows={3}
-                value={question.text}
-                onChange={(event) => setQuestions((current) => current.map((item) => (
-                  item.id === question.id ? { ...item, text: event.target.value } : item
-                )))}
-              />
-            </label>
-            <div className="option-edit">
-              {question.options.map((option, optionIndex) => (
-                <label className="option-line" key={`${question.id}-${optionIndex}`}>
-                  <input
-                    type="radio"
-                    name={`correct-${contentLang}-${question.id}`}
-                    checked={question.correctIndex === optionIndex}
-                    onChange={() => setQuestions((current) => current.map((item) => (
-                      item.id === question.id ? { ...item, correctIndex: optionIndex } : item
-                    )))}
-                  />
-                  <input
-                    value={option.text}
-                    placeholder={t('Вариант {n}', { n: optionIndex + 1 })}
-                    onChange={(event) => setQuestions((current) => current.map((item) => {
-                      if (item.id !== question.id) return item
-                      const options = item.options.map((choice, index) => (
-                        index === optionIndex ? { text: event.target.value } : choice
-                      ))
-                      return { ...item, options }
-                    }))}
-                  />
-                </label>
+          </div>
+
+          <div className="outline-section">
+            <div className="outline-head">
+              <span>{t('Тест')}</span>
+              <em>{questions.length}</em>
+            </div>
+            <div className="outline-list">
+              {questions.map((question, index) => (
+                <button
+                  key={question.id}
+                  type="button"
+                  className={`outline-item ${effectivePane === 'question' && safeQuestionIndex === index ? 'active' : ''}`}
+                  onClick={() => { setQuestionIndex(index); setActivePane('question') }}
+                >
+                  <span>{index + 1}. {question.text || t('Вопрос {n}', { n: index + 1 })}</span>
+                </button>
               ))}
             </div>
-          </article>
-        ))}
-      </section>
-      <button className="primary add" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить урок')}</button>
+            <div className="outline-actions">
+              <button className="ghost small" type="button" onClick={addQuestion}>+ {t('Добавить вопрос')}</button>
+            </div>
+          </div>
+        </aside>
+
+        <div className="editor-workspace">
+          {effectivePane === 'settings' && (
+            <section className="admin-form">
+              <div className="form-card-head">
+                <h2>{t('Общие настройки')}</h2>
+                {hasContent && (
+                  <button className="ghost small" type="button" onClick={clearVersion}>{t('Очистить версию')}</button>
+                )}
+              </div>
+              <div className="scope-grid">
+                <label>
+                  {t('Название, русский')}
+                  <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={t('Солнечная система')} />
+                </label>
+                <label>
+                  {t('Название, қазақша')}
+                  <input value={titleKk} onChange={(event) => setTitleKk(event.target.value)} placeholder="Күн жүйесі" />
+                </label>
+              </div>
+              <label>
+                {t('Раздел')}
+                <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
+                  <option value="">{t('Выберите раздел')}</option>
+                  {sections.map((section) => (
+                    <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="stack">
+                <span className="muted">{t('Показывать классам')}</span>
+                <GroupChecks groups={groups} onChange={setGroups} />
+              </div>
+              <div className="stack">
+                <span className="muted">{t('Формат материала')}</span>
+                <div className="tone-row">
+                  <button className={`ghost ${format === 'video' ? 'on' : ''}`} type="button" onClick={() => setFormat('video')}>{t('Видео')}</button>
+                  <button className={`ghost ${format === 'slides' ? 'on' : ''}`} type="button" onClick={() => setFormat('slides')}>{t('Презентация')}</button>
+                </div>
+              </div>
+              <div className="row-actions">
+                <button
+                  className="primary"
+                  type="button"
+                  onClick={() => setActivePane(format === 'video' ? 'video' : 'slide')}
+                >
+                  {t('Перейти к материалу')} →
+                </button>
+              </div>
+            </section>
+          )}
+
+          {effectivePane === 'video' && (
+            <section className="admin-form">
+              <div className="form-card-head">
+                <h2>{t('Видео')}</h2>
+                <div className="row-actions">
+                  {videoName && (
+                    <button className="ghost" type="button" onClick={removeVideo}>{t('Удалить ролик')}</button>
+                  )}
+                  <label className="primary file-button">
+                    {t(videoName ? 'Заменить ролик' : 'Загрузить ролик')}
+                    <input className="sr-only" type="file" accept="video/mp4,video/webm,video/quicktime,video/ogg" onChange={pickVideo} />
+                  </label>
+                </div>
+              </div>
+              {videoName && <p className="muted">{videoName}</p>}
+              {uploadProgress != null && (
+                <div className="upload-progress">
+                  <p className="muted">
+                    {t('Загрузка видео {percent}%', { percent: uploadProgress })}
+                    {uploadingLang ? ` · ${t(uploadingLang === 'kk' ? 'Казахская версия' : 'Русская версия')}` : ''}
+                  </p>
+                  <div className="upload-track" role="progressbar" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={t('Загрузка видео')}>
+                    <div style={{ width: `${uploadProgress}%` }} />
+                  </div>
+                </div>
+              )}
+              {videoUrl ? (
+                <video key={`${contentLang}-${videoUrl}`} className="lesson-video" src={videoUrl} controls playsInline />
+              ) : (
+                <p className="muted">{t('Ролик ещё не загружен.')}</p>
+              )}
+            </section>
+          )}
+
+          {effectivePane === 'slide' && currentSlide && (
+            <div className="slide-workbench">
+              <article className="question-card slide-editor" key={currentSlide.id}>
+                <header>
+                  <strong>{t('Слайд {n}', { n: safeSlideIndex + 1 })} / {slides.length}</strong>
+                  <div className="row-actions">
+                    <button className="ghost small" type="button" disabled={safeSlideIndex === 0} onClick={() => stepSlide(currentSlide.id, -1)}>{t('Выше')}</button>
+                    <button className="ghost small" type="button" disabled={safeSlideIndex === slides.length - 1} onClick={() => stepSlide(currentSlide.id, 1)}>{t('Ниже')}</button>
+                    <button className="ghost small" type="button" disabled={slides.length <= 1} onClick={() => removeSlide(currentSlide.id)}>{t('Удалить')}</button>
+                  </div>
+                </header>
+                {currentSlide.kind === 'image' ? (
+                  <>
+                    {(currentSlide.dataUrl || currentSlide.imageUrl) && (
+                      <img src={currentSlide.dataUrl || currentSlide.imageUrl} alt="" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 16 }} />
+                    )}
+                    <label>
+                      {t('Подпись')}
+                      <input value={currentSlide.caption || ''} onChange={(event) => patchSlide(currentSlide.id, { caption: event.target.value })} />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <div className="tone-row">
+                      {TONES.map((tone) => (
+                        <button
+                          key={tone.id}
+                          className={`ghost small ${currentSlide.tone === tone.id ? 'on' : ''}`}
+                          type="button"
+                          onClick={() => patchSlide(currentSlide.id, { tone: tone.id })}
+                        >
+                          {t(tone.label)}
+                        </button>
+                      ))}
+                    </div>
+                    <label>
+                      {t('Подпись')}
+                      <input value={currentSlide.kicker || ''} onChange={(event) => patchSlide(currentSlide.id, { kicker: event.target.value })} placeholder={t('Слайд 1')} />
+                    </label>
+                    <label>
+                      {t('Заголовок')}
+                      <input value={currentSlide.title} onChange={(event) => patchSlide(currentSlide.id, { title: event.target.value })} />
+                    </label>
+                    <label>
+                      {t('Текст, каждая строка отдельно')}
+                      <textarea
+                        rows={5}
+                        value={currentSlide.lines.join('\n')}
+                        onChange={(event) => patchSlide(currentSlide.id, { lines: event.target.value.split('\n') })}
+                      />
+                    </label>
+                  </>
+                )}
+                <div className="deck-bar">
+                  <button
+                    className="ghost small"
+                    type="button"
+                    disabled={safeSlideIndex === 0}
+                    onClick={() => setSlideIndex(Math.max(0, safeSlideIndex - 1))}
+                  >
+                    ← {t('Назад')}
+                  </button>
+                  <div className="row-actions">
+                    {safeSlideIndex < slides.length - 1 ? (
+                      <button
+                        className="ghost small"
+                        type="button"
+                        onClick={() => setSlideIndex(safeSlideIndex + 1)}
+                      >
+                        {t('Дальше')} →
+                      </button>
+                    ) : (
+                      <button className="ghost small" type="button" onClick={addSlide}>+ {t('Текстовый слайд')}</button>
+                    )}
+                  </div>
+                </div>
+              </article>
+
+              {previewSlide && (
+                <aside className="slide-live-preview">
+                  <p className="muted">{t('Предпросмотр')}</p>
+                  <Slide slide={previewSlide} />
+                </aside>
+              )}
+            </div>
+          )}
+
+          {effectivePane === 'question' && currentQuestion && (
+            <article className="question-card" key={currentQuestion.id}>
+              <header>
+                <strong>{t('Вопрос {n}', { n: safeQuestionIndex + 1 })} / {questions.length}</strong>
+                <button
+                  className="ghost small"
+                  type="button"
+                  disabled={questions.length <= 1}
+                  onClick={() => removeQuestion(currentQuestion.id)}
+                >
+                  {t('Удалить')}
+                </button>
+              </header>
+              <label>
+                {t('Текст')}
+                <textarea
+                  rows={3}
+                  value={currentQuestion.text}
+                  onChange={(event) => setQuestions((current) => current.map((item) => (
+                    item.id === currentQuestion.id ? { ...item, text: event.target.value } : item
+                  )))}
+                />
+              </label>
+              <div className="option-edit">
+                {currentQuestion.options.map((option, optionIndex) => (
+                  <label className="option-line" key={`${currentQuestion.id}-${optionIndex}`}>
+                    <input
+                      type="radio"
+                      name={`correct-${contentLang}-${currentQuestion.id}`}
+                      checked={currentQuestion.correctIndex === optionIndex}
+                      onChange={() => setQuestions((current) => current.map((item) => (
+                        item.id === currentQuestion.id ? { ...item, correctIndex: optionIndex } : item
+                      )))}
+                    />
+                    <input
+                      value={option.text}
+                      placeholder={t('Вариант {n}', { n: optionIndex + 1 })}
+                      onChange={(event) => setQuestions((current) => current.map((item) => {
+                        if (item.id !== currentQuestion.id) return item
+                        const options = item.options.map((choice, index) => (
+                          index === optionIndex ? { text: event.target.value } : choice
+                        ))
+                        return { ...item, options }
+                      }))}
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="deck-bar">
+                <button
+                  className="ghost small"
+                  type="button"
+                  disabled={safeQuestionIndex === 0}
+                  onClick={() => setQuestionIndex(Math.max(0, safeQuestionIndex - 1))}
+                >
+                  ← {t('Назад')}
+                </button>
+                <div className="row-actions">
+                  {safeQuestionIndex < questions.length - 1 ? (
+                    <button
+                      className="ghost small"
+                      type="button"
+                      onClick={() => setQuestionIndex(safeQuestionIndex + 1)}
+                    >
+                      {t('Дальше')} →
+                    </button>
+                  ) : (
+                    <button className="ghost small" type="button" onClick={addQuestion}>+ {t('Добавить вопрос')}</button>
+                  )}
+                </div>
+              </div>
+            </article>
+          )}
+        </div>
+      </div>
     </form>
   )
 }
@@ -543,9 +870,17 @@ export function MaterialQuizzes() {
   const [mode, setMode] = useState('public')
   const [orgId, setOrgId] = useState('')
   const [classId, setClassId] = useState('')
+  const [query, setQuery] = useState('')
 
   const effectiveOrgId = orgs?.length === 1 ? orgs[0].id : orgId
   const classes = orgs?.find((org) => org.id === effectiveOrgId)?.classes || []
+
+  const filteredQuizzes = useMemo(() => {
+    if (!quizzes) return null
+    const needle = query.trim().toLowerCase()
+    if (!needle) return quizzes
+    return quizzes.filter((quiz) => quiz.title.toLowerCase().includes(needle))
+  }, [quizzes, query])
 
   function openLaunch(id) {
     setLaunchId((current) => (current === id ? '' : id))
@@ -560,17 +895,24 @@ export function MaterialQuizzes() {
 
   return (
     <section className="stack">
-      <div className="section-head">
-        <h1>{t('Квизы')}</h1>
-        <Link className="primary" to="/admin/quizzes/new">{t('Новый квиз')}</Link>
-      </div>
+      <PageHeader
+        title={t('Квизы')}
+        actions={<Link className="primary" to="/admin/quizzes/new">{t('+ Новый квиз')}</Link>}
+      />
       {error && <p className="form-error">{t(error)}</p>}
       {quizzes === null && !error && <p className="muted">{t('Загрузка…')}</p>}
-      {quizzes?.length === 0 && (
-        <p className="muted">{t(hiddenByLang ? 'В этом языке пока нет квизов.' : 'Пока нет квизов. Создайте первый.')}</p>
+      {quizzes && quizzes.length > 4 && (
+        <div className="toolbar-card">
+          <div className="toolbar-row">
+            <SearchBox value={query} onChange={setQuery} placeholder="Поиск квиза" />
+          </div>
+        </div>
       )}
-      <div className="quiz-list">
-        {quizzes?.map((quiz) => (
+      {filteredQuizzes?.length === 0 && (
+        <p className="muted">{t(hiddenByLang ? 'В этом языке пока нет квизов.' : quizzes?.length ? 'Ничего не найдено' : 'Пока нет квизов. Создайте первый.')}</p>
+      )}
+      <div className="quiz-grid">
+        {filteredQuizzes?.map((quiz) => (
           <article className="card quiz-card" key={quiz.id}>
             <div>
               <h2>{quiz.title}</h2>
@@ -578,9 +920,9 @@ export function MaterialQuizzes() {
             </div>
             <div className="top-actions">
               <button className="primary" type="button" onClick={() => openLaunch(quiz.id)}>{t('Запустить')}</button>
-              <Link to={`/admin/quizzes/${quiz.id}/stats`}>{t('Статистика')}</Link>
-              <Link to={`/admin/quizzes/${quiz.id}`}>{t('Править')}</Link>
-              <button className="ghost" type="button" onClick={() => confirmRemove(quiz)}>{t('Удалить')}</button>
+              <Link className="ghost small" to={`/admin/quizzes/${quiz.id}/stats`}>{t('Статистика')}</Link>
+              <Link className="ghost small" to={`/admin/quizzes/${quiz.id}`}>{t('Править')}</Link>
+              <button className="ghost small" type="button" onClick={() => confirmRemove(quiz)}>{t('Удалить')}</button>
             </div>
             {launchId === quiz.id && (
               <form
@@ -596,8 +938,8 @@ export function MaterialQuizzes() {
                 }}
               >
                 <div className="tone-row">
-                  <button className={`ghost ${mode === 'public' ? 'on' : ''}`} type="button" onClick={() => setMode('public')}>{t('Публичный')}</button>
-                  <button className={`ghost ${mode === 'private' ? 'on' : ''}`} type="button" onClick={() => setMode('private')}>{t('Приватный')}</button>
+                  <button className={`ghost small ${mode === 'public' ? 'on' : ''}`} type="button" onClick={() => setMode('public')}>{t('Публичный')}</button>
+                  <button className={`ghost small ${mode === 'private' ? 'on' : ''}`} type="button" onClick={() => setMode('private')}>{t('Приватный')}</button>
                 </div>
                 {mode === 'private' && (
                   <>

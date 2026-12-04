@@ -2,6 +2,25 @@ import { NavLink } from 'react-router-dom'
 import { formatNumber, formatPercent, MIN_SAMPLE, rateOf, rateTone } from '../lib/format.js'
 import { useI18n } from '../state/i18n.jsx'
 
+export function PageHeader({ crumbs, backTo, backLabel = 'Назад', title, subtitle, actions }) {
+  const { t } = useI18n()
+  return (
+    <div className="page-head">
+      <div className="page-head-nav">
+        {backTo && <NavLink className="back-link" to={backTo}>← {t(backLabel)}</NavLink>}
+        <Crumbs items={crumbs} />
+      </div>
+      <div className="section-head">
+        <div>
+          <h1>{title}</h1>
+          {subtitle && <p className="muted">{subtitle}</p>}
+        </div>
+        {actions && <div className="row-actions">{actions}</div>}
+      </div>
+    </div>
+  )
+}
+
 export function Crumbs({ items }) {
   const { t } = useI18n()
   const list = (items || []).filter(Boolean)

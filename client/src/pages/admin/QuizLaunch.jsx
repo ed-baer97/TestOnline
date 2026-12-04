@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { PageHeader, SearchBox } from '../../components/kit.jsx'
 import { useQuizLaunch } from '../../state/host/quizzes.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 
@@ -10,9 +11,17 @@ export function QuizLaunch() {
   const [launchId, setLaunchId] = useState('')
   const [orgId, setOrgId] = useState('')
   const [classId, setClassId] = useState('')
+  const [query, setQuery] = useState('')
 
   const effectiveOrgId = orgs.length === 1 ? orgs[0].id : orgId
   const classes = orgs.find((org) => org.id === effectiveOrgId)?.classes || []
+
+  const filtered = useMemo(() => {
+    if (!quizzes) return null
+    const needle = query.trim().toLowerCase()
+    if (!needle) return quizzes
+    return quizzes.filter((quiz) => quiz.title.toLowerCase().includes(needle))
+  }, [quizzes, query])
 
   function openLaunch(id) {
     setLaunchId((current) => (current === id ? '' : id))
@@ -27,12 +36,21 @@ export function QuizLaunch() {
 
   return (
     <section className="stack">
-      <div className="section-head"><h1>{t('Квизы')}</h1></div>
+      <PageHeader title={t('Квизы')} />
       {error && <p className="form-error">{t(error)}</p>}
       {quizzes === null && !error && <p className="muted">{t('Загрузка…')}</p>}
-      {quizzes?.length === 0 && <p className="muted">{t(hiddenByLang ? 'В этом языке пока нет квизов.' : 'Пока нет квизов.')}</p>}
-      <div className="quiz-list">
-        {quizzes?.map((quiz) => (
+      {quizzes && quizzes.length > 4 && (
+        <div className="toolbar-card">
+          <div className="toolbar-row">
+            <SearchBox value={query} onChange={setQuery} placeholder="Поиск квиза" />
+          </div>
+        </div>
+      )}
+      {filtered?.length === 0 && (
+        <p className="muted">{t(hiddenByLang ? 'В этом языке пока нет квизов.' : quizzes?.length ? 'Ничего не найдено' : 'Пока нет квизов.')}</p>
+      )}
+      <div className="quiz-grid">
+        {filtered?.map((quiz) => (
           <article className="card quiz-card" key={quiz.id}>
             <div>
               <h2>{quiz.title}</h2>

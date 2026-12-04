@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Brand } from '../components/Brand.jsx'
 import { EnvControls } from '../components/layout/topbar.jsx'
+import { homeFor, roleLabel } from '../lib/roles.js'
 import { useI18n } from '../state/i18n.jsx'
+import { useSession } from '../state/session.js'
 
 const FEATURES = [
   {
@@ -28,7 +30,9 @@ const STEPS = [
 export default function Home() {
   const { t } = useI18n()
   const navigate = useNavigate()
+  const me = useSession()
   const [pin, setPin] = useState('')
+  const cabinetTo = me?.role ? homeFor(me.role) : ''
 
   function joinByCode(event) {
     event.preventDefault()
@@ -39,11 +43,17 @@ export default function Home() {
   return (
     <div className="landing">
       <header className="landing-bar">
-        <Brand />
+        <Brand showName />
         <div className="top-actions">
           <EnvControls />
-          <Link className="ghost" to="/register">{t('Регистрация')}</Link>
-          <Link className="ghost" to="/login">{t('Войти')}</Link>
+          {cabinetTo ? (
+            <Link className="primary" to={cabinetTo}>{t('Перейти в кабинет')}</Link>
+          ) : (
+            <>
+              <Link className="ghost" to="/register">{t('Регистрация')}</Link>
+              <Link className="ghost" to="/login">{t('Войти')}</Link>
+            </>
+          )}
         </div>
       </header>
 
@@ -54,8 +64,17 @@ export default function Home() {
             <h1>{t('Сначала подумай,')}<br />{t('потом переводи')}</h1>
             <p className="lead">{t('Короткие уроки о том, как не остаться без денег: звонок «из банка», ссылка от «друга», код из СМС. В конце пара вопросов, чтобы проверить себя.')}</p>
             <div className="home-actions">
-              <Link className="primary" to="/login">{t('Войти в кабинет')}</Link>
-              <Link className="ghost" to="/register">{t('Регистрация')}</Link>
+              {cabinetTo ? (
+                <>
+                  <Link className="primary" to={cabinetTo}>{t('Перейти в кабинет')}</Link>
+                  <span className="muted">{me.displayName || me.login} · {t(roleLabel(me.role))}</span>
+                </>
+              ) : (
+                <>
+                  <Link className="primary" to="/login">{t('Войти в кабинет')}</Link>
+                  <Link className="ghost" to="/register">{t('Регистрация')}</Link>
+                </>
+              )}
             </div>
             <form className="join-form" onSubmit={joinByCode}>
               <label>
@@ -120,7 +139,7 @@ export default function Home() {
             <h2>{t('Попробуй первый урок')}</h2>
             <p className="muted">{t('Логин и пароль выдаёт учитель или администратор школы.')}</p>
           </div>
-          <Link className="primary" to="/login">{t('Войти')}</Link>
+          <Link className="primary" to={cabinetTo || '/login'}>{t(cabinetTo ? 'Перейти в кабинет' : 'Войти')}</Link>
         </section>
       </main>
     </div>

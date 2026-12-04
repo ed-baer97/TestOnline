@@ -16,7 +16,7 @@ export function Slide({ slide }) {
       {slide.kicker && <p className="slide-kicker">{slide.kicker}</p>}
       <h2>{slide.title}</h2>
       <ul>
-        {slide.lines.map((line) => <li key={line}>{line}</li>)}
+        {slide.lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
       </ul>
       {picture && <img className="slide-picture" src={picture} alt="" />}
     </article>

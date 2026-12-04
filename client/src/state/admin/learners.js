@@ -21,7 +21,10 @@ function classGroups(sections) {
 }
 
 // Список тестируемых: фильтр по классу, поиск с задержкой 300 мс, подгрузка по 100.
-export function useLearners(isSuper = false) {
+export function useLearners(isSuper = false, initial = {}) {
+  const initialRegionId = initial?.regionId || ''
+  const initialOrgId = initial?.organizationId || ''
+  const initialClassId = initial?.classId || ''
   const [targetsLoaded, setTargetsLoaded] = useState(!isSuper)
   const [regions, setRegions] = useState([])
   const [allOrganizations, setAllOrganizations] = useState([])
@@ -31,7 +34,7 @@ export function useLearners(isSuper = false) {
   const [learners, setLearners] = useState(null)
   const [total, setTotal] = useState(0)
   const [groups, setGroups] = useState([])
-  const [filter, setFilter] = useState({ classId: '', search: '' })
+  const [filter, setFilter] = useState(() => ({ classId: initialClassId, search: '' }))
   const [searchText, setSearchText] = useState('')
   const [form, setForm] = useState({ displayName: '', login: '', password: '', classId: '' })
   const [bulkMode, setBulkModeState] = useState('list')
@@ -101,16 +104,23 @@ export function useLearners(isSuper = false) {
     api.learnerTargets().then((data) => {
       setRegions(data.regions)
       setAllOrganizations(data.organizations)
-      const firstRegionId = data.regions[0]?.id || ''
-      const firstOrgId = data.organizations.find((org) => org.regionId === firstRegionId)?.id || ''
-      setRegionId(firstRegionId)
-      setOrganizationId(firstOrgId)
+      const matchedOrg = initialOrgId ? data.organizations.find((org) => org.id === initialOrgId) : null
+      const matchedRegionId = matchedOrg?.regionId || (initialRegionId && data.regions.some((item) => item.id === initialRegionId) ? initialRegionId : '')
+      const pickedRegionId = matchedRegionId || data.regions[0]?.id || ''
+      const pickedOrgId = matchedOrg?.id || data.organizations.find((org) => org.regionId === pickedRegionId)?.id || ''
+      setRegionId(pickedRegionId)
+      setOrganizationId(pickedOrgId)
       setTargetsLoaded(true)
     }).catch((err) => {
       setTargetsLoaded(true)
       setError(err.message)
     })
-  }, [isSuper])
+  }, [isSuper, initialRegionId, initialOrgId])
+
+  useEffect(() => {
+    if (!initialClassId) return
+    setFilter((current) => (current.classId === initialClassId ? current : { ...current, classId: initialClassId }))
+  }, [initialClassId])
 
   useEffect(() => {
     if (!isSuper || !targetsLoaded) return

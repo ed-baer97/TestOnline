@@ -1,31 +1,46 @@
-import { NavLink } from 'react-router-dom'
 import { useI18n } from '../../state/i18n.jsx'
-import { Brand } from '../Brand.jsx'
-import { EnvControls } from './topbar.jsx'
+import { PageHeader } from '../kit.jsx'
+import { AppShell } from './AppShell.jsx'
 
-export function HostFrame({ onLogout, account, title, extra, children }) {
+export function HostFrame({
+  onLogout,
+  account,
+  title,
+  subtitle,
+  crumbs,
+  backTo,
+  backLabel,
+  extra,
+  children,
+}) {
   const { t } = useI18n()
+  const navItems = [
+    { to: '/host', label: t('Обзор'), end: true },
+    { to: '/host/quizzes', label: t('Квизы') },
+    { to: '/host/history', label: t('История') },
+  ]
+
   return (
-    <main className="sheet">
-      <header className="topbar">
-        <Brand to="/host" />
-        <div className="top-actions">
-          <NavLink className="primary" to="/host/quiz/new">{t('Новый квиз')}</NavLink>
-          {account && <span className="muted">{account}</span>}
-          <EnvControls />
-          <button className="ghost" type="button" onClick={onLogout}>{t('Выйти')}</button>
-        </div>
-      </header>
-      <nav className="host-tabs">
-        <NavLink to="/host" end>{t('Обзор')}</NavLink>
-        <NavLink to="/host/quizzes">{t('Квизы')}</NavLink>
-        <NavLink to="/host/history">{t('История')}</NavLink>
-      </nav>
-      <div className="section-head">
-        <h1>{title}</h1>
-        {extra}
-      </div>
+    <AppShell
+      brandTo="/host"
+      brandSubtitle={t('Ведущий')}
+      primaryAction={{ to: '/host/quiz/new', label: `+ ${t('Новый квиз')}` }}
+      navItems={navItems}
+      userName={account || t('Ведущий')}
+      userMeta={t('Ведущий')}
+      onLogout={onLogout}
+    >
+      {(title || crumbs || backTo || extra) && (
+        <PageHeader
+          crumbs={crumbs}
+          backTo={backTo}
+          backLabel={backLabel}
+          title={title}
+          subtitle={subtitle}
+          actions={extra}
+        />
+      )}
       {children}
-    </main>
+    </AppShell>
   )
 }
