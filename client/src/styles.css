@@ -1308,9 +1308,27 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   align-items: start;
 }
 
+.quiz-grid:not(:has(.launch-box)) {
+  align-items: stretch;
+}
+
+.quiz-grid:not(:has(.launch-box)) > .quiz-card {
+  height: 100%;
+}
+
+.quiz-grid > .quiz-card {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+}
+
 .quiz-grid > .quiz-card > div:first-child {
-  flex: 1 1 auto;
   min-width: 0;
+}
+
+.quiz-grid > .quiz-card > .top-actions,
+.quiz-grid > .quiz-card > .launch-box {
+  flex: 0 0 auto;
 }
 
 .quiz-grid .quiz-card h2 {
