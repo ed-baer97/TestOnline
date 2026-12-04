@@ -129,6 +129,8 @@ export function DashboardView({ stats }) {
   const { t } = useI18n()
   if (!stats) return <p className="muted">{t('Загрузка…')}</p>
   const charts = stats.charts.filter((item) => item.items.length)
+  const summary = charts.filter((item) => !(item.groups?.length > 1))
+  const byDistrict = charts.filter((item) => item.groups?.length > 1)
   return (
     <section className="dashboard">
       {stats.note && <p className="muted">{t(stats.note)}</p>}
@@ -140,11 +142,12 @@ export function DashboardView({ stats }) {
           </article>
         ))}
       </div>
-      {charts.length > 0 && (
+      {summary.length > 0 && (
         <div className="chart-grid">
-          {charts.map((item) => <DashboardChart key={item.caption} item={item} />)}
+          {summary.map((item) => <DashboardChart key={item.caption} item={item} />)}
         </div>
       )}
+      {byDistrict.map((item) => <DashboardChart key={item.caption} item={item} />)}
       {stats.table?.rows?.length > 0 && <DashboardTable table={stats.table} />}
     </section>
   )
