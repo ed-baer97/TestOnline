@@ -53,7 +53,7 @@ export function QuizLaunch() {
         {filtered?.map((quiz) => (
           <article className="card quiz-card" key={quiz.id}>
             <div>
-              <h2>{quiz.title}</h2>
+              <h2 title={quiz.title}>{quiz.title}</h2>
               <p className="muted">{t('{count} вопр.', { count: quiz.questionCount })} · {quiz.lang === 'kk' ? 'Қаз' : 'Рус'}</p>
             </div>
             <div className="top-actions">

@@ -1308,6 +1308,20 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   align-items: start;
 }
 
+.quiz-grid > .quiz-card > div:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.quiz-grid .quiz-card h2 {
+  line-height: 1.25;
+  min-height: 2.5em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
 .quiz-grid .card,
 .editor-workspace .card,
 .editor-workspace .admin-form {
