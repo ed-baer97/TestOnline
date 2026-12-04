@@ -11,6 +11,7 @@ import {
   deleteLessonSection,
   deleteLessonVideo,
   getLesson,
+  importLessonQuestions,
   importPptx,
   listLessonSections,
   listLessons,
@@ -122,6 +123,9 @@ export function registerLessonRoutes(app) {
   }))
   app.post('/api/admin/lessons/pptx', guard, express.raw({ type: () => true, limit: '30mb' }), route(async (req, res) => {
     res.json(await importPptx(req.user, req.body, req.query.lang || req.get('x-lang')))
+  }))
+  app.post('/api/admin/lessons/questions/import', guard, express.raw({ type: () => true, limit: '2mb' }), route(async (req, res) => {
+    res.json({ questions: await importLessonQuestions(req.user, req.body) })
   }))
   app.post('/api/admin/lessons', guard, largeLessonJson, route(async (req, res) => {
     res.status(201).json(await createLesson(req.user, req.body || {}))

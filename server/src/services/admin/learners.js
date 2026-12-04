@@ -1,13 +1,12 @@
-import crypto from 'node:crypto'
 import { assertRole } from '../../domain/access.js'
-import { allocateUniqueLogin, generatePassword, loginBaseFromName, readPassword } from '../../domain/accounts.js'
+import { generatePassword, loginBaseFromName, readPassword } from '../../domain/accounts.js'
 import { fail } from '../../domain/errors.js'
 import { classCaption } from '../../domain/structure.js'
 import { cleanLabel, cleanText } from '../../domain/text.js'
 import * as organizationsRepo from '../../repositories/organizations.js'
 import * as regionsRepo from '../../repositories/regions.js'
 import * as usersRepo from '../../repositories/users.js'
-import { changePassword, createAccount, profile } from '../accounts.js'
+import { allocateAccountWithRetry, changePassword, createAccount, profile } from '../accounts.js'
 import { classInOrg, resolveTargetOrgId } from './scope.js'
 
 function mapLearner(row) {
@@ -48,27 +47,14 @@ export async function listLearners(actor, query = {}) {
 
 async function createLearnerWithAutoLogin({ password, displayName, organizationId, classId }) {
   const base = loginBaseFromName(displayName)
-  const taken = await usersRepo.findTakenLoginsByPrefixes([base])
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const candidateBase = attempt >= 4
-      ? `${base.slice(0, 22).replace(/\.+$/, '')}${crypto.randomInt(1000, 10000)}`
-      : base
-    const login = allocateUniqueLogin(candidateBase, taken)
-    try {
-      return await createAccount({
-        role: 'learner',
-        login,
-        password,
-        displayName,
-        organizationId,
-        classId,
-      })
-    } catch (error) {
-      if (error.status === 409 && attempt < 4) continue
-      throw error
-    }
-  }
-  return null
+  return allocateAccountWithRetry(base, (login) => createAccount({
+    role: 'learner',
+    login,
+    password,
+    displayName,
+    organizationId,
+    classId,
+  }))
 }
 
 export async function createLearner(actor, input) {

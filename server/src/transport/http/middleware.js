@@ -29,7 +29,12 @@ export function socketBridge(io) {
 function defersLargeJson(req) {
   if (req.method !== 'POST' && req.method !== 'PATCH') return false
   const path = (req.originalUrl || req.url || '').split('?')[0]
-  if (req.method === 'POST' && (path === '/api/admin/lessons' || path === '/api/admin/learners/bulk' || path === '/api/admin/learners/export')) return true
+  if (req.method === 'POST' && (
+    path === '/api/admin/lessons'
+    || path === '/api/admin/learners/bulk'
+    || path === '/api/admin/learners/export'
+    || path === '/api/export/excel'
+  )) return true
   return req.method === 'PATCH' && /^\/api\/admin\/lessons\/[^/]+$/.test(path)
 }
 

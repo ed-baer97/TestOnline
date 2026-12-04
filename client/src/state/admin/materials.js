@@ -338,6 +338,23 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     }
   }
 
+  async function importQuestionsExcel(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    const targetLang = contentLang
+    setError('')
+    setNotice('')
+    try {
+      const data = await api.importLessonQuestions(file)
+      const next = normalizeLoadedQuestions(data.questions)
+      updatePack(targetLang, (prev) => ({ ...prev, questions: next }))
+      setNotice(`Загружено вопросов: ${data.questions.length}`)
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   function pickVideo(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
@@ -516,6 +533,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     patchSlide,
     moveSlide,
     upload,
+    importQuestionsExcel,
     pickVideo,
     removeVideo,
     clearVersion,

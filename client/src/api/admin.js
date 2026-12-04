@@ -67,6 +67,12 @@ export const adminApi = {
   },
   bulkLearners: (body) => request('/api/admin/learners/bulk', { method: 'POST', body: JSON.stringify(body) }),
   exportLearnersExcel: (body) => requestBlob('/api/admin/learners/export', { method: 'POST', body: JSON.stringify(body) }),
+  exportExistingLearnersExcel: (params = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== '' && value != null) query.set(key, String(value))
+    const suffix = query.toString()
+    return requestBlob(`/api/admin/learners/export${suffix ? `?${suffix}` : ''}`)
+  },
   createLearner: (body) => request('/api/admin/learners', { method: 'POST', body: JSON.stringify(body) }),
   updateLearner: (id, body) => request(`/api/admin/learners/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteLearner: (id) => request(`/api/admin/learners/${id}`, { method: 'DELETE' }),

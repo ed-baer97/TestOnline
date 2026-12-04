@@ -1,147 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { Drawer } from '../../components/Drawer.jsx'
 import { PageHeader } from '../../components/kit.jsx'
-import { Notice } from '../../components/admin/ui.jsx'
+import { Notice, UserEditorForm } from '../../components/admin/ui.jsx'
 import { useLearners } from '../../state/admin/learners.js'
-import { useClassTree } from '../../state/admin/structure.js'
+import { downloadExistingLearnersExcel, safeCsvCell, triggerDownload } from '../../state/export.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
-
-export function Classes() {
-  const { t } = useI18n()
-  const { tree, error, notice, trackName, setTrackName, run, addTrack, actions } = useClassTree()
-
-  return (
-    <section className="stack">
-      <PageHeader title={t('Классы')} />
-      <Notice error={error} notice={notice} />
-      {tree === null && !error && <p className="muted">{t('Загрузка…')}</p>}
-      {tree?.sections.map((section) => (
-        <div className="band-block" key={section.id}>
-          <h2>{t(section.label)}</h2>
-          {section.kind === 'school' && (
-            <div className="accordion classes-grid">
-              {section.grades.map((grade) => (
-                <details key={grade.grade} open>
-                  <summary>
-                    {t(grade.label)}
-                    <span className="muted"> {grade.classes.length ? grade.classes.map((item) => item.name).join(', ') : t('нет классов')}</span>
-                  </summary>
-                  {grade.classes.map((item) => (
-                    <ClassLine key={item.id} item={item} actions={actions} onRun={run} />
-                  ))}
-                  <AddLine placeholder={`${grade.grade}а`} onAdd={(name) => actions.createClass({ grade: grade.grade, name })} onRun={run} />
-                </details>
-              ))}
-            </div>
-          )}
-          {section.kind === 'students' && (
-            <div className="stack">
-              <form className="add-line" onSubmit={addTrack}>
-                <input value={trackName} onChange={(event) => setTrackName(event.target.value)} placeholder={t('1 курс')} />
-                <button className="primary" type="submit">{t('Добавить курс')}</button>
-              </form>
-              <div className="accordion classes-grid">
-                {section.tracks.map((track) => (
-                  <details key={track.id} open>
-                    <summary>
-                      {track.name}
-                      <span className="muted"> {track.classes.length ? track.classes.map((item) => item.name).join(', ') : t('нет групп')}</span>
-                    </summary>
-                    <TrackName track={track} actions={actions} onRun={run} />
-                    {track.classes.map((item) => (
-                      <ClassLine key={item.id} item={item} actions={actions} onRun={run} />
-                    ))}
-                    <AddLine placeholder="ИС-21" onAdd={(name) => actions.createClass({ trackId: track.id, name })} onRun={run} />
-                  </details>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
-    </section>
-  )
-}
-
-function AddLine({ placeholder, onAdd, onRun }) {
-  const { t } = useI18n()
-  const [name, setName] = useState('')
-
-  async function submit(event) {
-    event.preventDefault()
-    await onRun(async () => {
-      await onAdd(name)
-      setName('')
-    })
-  }
-
-  return (
-    <form className="add-line" onSubmit={submit}>
-      <input value={name} onChange={(event) => setName(event.target.value)} placeholder={placeholder} />
-      <button className="ghost" type="submit">{t('Добавить')}</button>
-    </form>
-  )
-}
-
-function ClassLine({ item, actions, onRun }) {
-  const { t } = useI18n()
-  const [name, setName] = useState(item.name)
-
-  return (
-    <div className="class-line">
-      <form
-        className="add-line"
-        onSubmit={(event) => {
-          event.preventDefault()
-          onRun(() => actions.updateClass(item.id, { name }))
-        }}
-      >
-        <input aria-label={t('Класс {name}', { name: item.name })} value={name} onChange={(event) => setName(event.target.value)} />
-        <button className="ghost" type="submit">{t('Сохранить')}</button>
-      </form>
-      <Link className="text-badge" to={`/admin/learners?classId=${item.id}`}>
-        {t('Тестируемых: {count}', { count: item.learners })}
-      </Link>
-      <button
-        className="ghost"
-        type="button"
-        onClick={() => {
-          if (window.confirm(t('Удалить «{name}»?', { name: item.name }))) onRun(() => actions.deleteClass(item.id))
-        }}
-      >
-        {t('Удалить')}
-      </button>
-    </div>
-  )
-}
-
-function TrackName({ track, actions, onRun }) {
-  const { t } = useI18n()
-  const [name, setName] = useState(track.name)
-
-  return (
-    <form
-      className="add-line"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onRun(() => actions.updateTrack(track.id, { name }))
-      }}
-    >
-      <input aria-label={t('Название курса')} value={name} onChange={(event) => setName(event.target.value)} />
-      <button className="ghost" type="submit">{t('Переименовать')}</button>
-      <button
-        className="ghost"
-        type="button"
-        onClick={() => {
-          if (window.confirm(t('Удалить курс «{name}»?', { name: track.name }))) onRun(() => actions.deleteTrack(track.id))
-        }}
-      >
-        {t('Удалить курс')}
-      </button>
-    </form>
-  )
-}
 
 function ClassOptGroups({ groups, t }) {
   return groups.map((group) => (
@@ -270,21 +134,6 @@ function countNonEmptyLines(text) {
   return String(text || '').split(/\r?\n/).filter((line) => line.trim()).length
 }
 
-function safeCsvCell(value) {
-  const raw = String(value ?? '')
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw
-  return `"${safe.replace(/"/g, '""')}"`
-}
-
-function triggerDownload(blob, filename) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  link.click()
-  URL.revokeObjectURL(url)
-}
-
 export function Learners({ isSuper = false }) {
   const { lang, t } = useI18n()
   const [params] = useSearchParams()
@@ -335,6 +184,7 @@ export function Learners({ isSuper = false }) {
     classId: params.get('classId') || '',
   })
   const [exporting, setExporting] = useState(false)
+  const [exportingList, setExportingList] = useState(false)
   const [activeDrawer, setActiveDrawer] = useState('')
   const [editingLearner, setEditingLearner] = useState(null)
 
@@ -349,7 +199,7 @@ export function Learners({ isSuper = false }) {
   const orgLabel = selectedOrganization ? pick(lang, selectedOrganization.name, selectedOrganization.nameKk) : ''
   const lineCount = countNonEmptyLines(fioText)
   const useFioTemplate = Boolean(bulkClassId)
-  const templateHref = useFioTemplate ? '/api/admin/learners/template?mode=fio' : '/api/admin/learners/template'
+  const templateHref = `/api/admin/learners/template?${useFioTemplate ? 'mode=fio&' : ''}lang=${lang}`
   const showOrgContent = !isSuper || Boolean(organizationId)
 
   function confirmRemove(person) {
@@ -392,6 +242,22 @@ export function Learners({ isSuper = false }) {
       setError(err.message)
     } finally {
       setExporting(false)
+    }
+  }
+
+  async function downloadExistingList() {
+    setError('')
+    setExportingList(true)
+    try {
+      await downloadExistingLearnersExcel({
+        ...(isSuper ? { organizationId } : {}),
+        ...filter,
+        lang,
+      })
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setExportingList(false)
     }
   }
 
@@ -455,6 +321,11 @@ export function Learners({ isSuper = false }) {
             </select>
             <input aria-label={t('Поиск')} type="search" placeholder={t('Имя или логин')} value={searchText} onChange={(event) => setSearchText(event.target.value)} />
             <span className="muted toolbar-count">{learners === null ? t('Загрузка…') : t('Показано {shown} из {total}', { shown, total })}</span>
+            {total > 0 && (
+              <button className="ghost small" type="button" disabled={exportingList} onClick={downloadExistingList}>
+                {t(exportingList ? 'Выгрузка…' : 'Скачать список (Excel)')}
+              </button>
+            )}
           </div>
         )}
       </section>
@@ -477,7 +348,9 @@ export function Learners({ isSuper = false }) {
           {imported.learners?.length > 0 && (
             <>
               <div className="row-actions">
-                <button className="excel" type="button" disabled={exporting} onClick={downloadPasswordsExcel}>{t('Скачать Excel (.xlsx)')}</button>
+                <button className="excel" type="button" disabled={exporting} onClick={downloadPasswordsExcel}>
+                  {t(exporting ? 'Выгрузка…' : 'Скачать Excel (.xlsx)')}
+                </button>
                 <button className="ghost" type="button" onClick={downloadPasswordsCsv}>{t('Скачать CSV')}</button>
                 <button className="ghost" type="button" onClick={() => setImported(null)}>{t('Скрыть')}</button>
               </div>
@@ -674,10 +547,14 @@ export function Learners({ isSuper = false }) {
         subtitle={editingLearner ? `${editingLearner.login} · ${t(editingLearner.classLabel)}` : undefined}
       >
         {editingLearner && (
-          <LearnerEditorForm
+          <UserEditorForm
             key={editingLearner.id}
-            person={editingLearner}
-            groups={groups}
+            initialName={editingLearner.displayName}
+            initialTargetId={editingLearner.classId}
+            nameLabel="ФИО"
+            targetLabel="Класс"
+            targetKey="classId"
+            renderTargetOptions={() => <ClassOptGroups groups={groups} t={t} />}
             onSave={(body) => saveLearner(editingLearner.id, body)}
             onDone={async () => {
               await load()
@@ -688,54 +565,5 @@ export function Learners({ isSuper = false }) {
         )}
       </Drawer>
     </section>
-  )
-}
-
-function LearnerEditorForm({ person, groups, onSave, onDone, onError }) {
-  const { t } = useI18n()
-  const [displayName, setDisplayName] = useState(person.displayName)
-  const [classId, setClassId] = useState(person.classId)
-  const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  async function save(event) {
-    event.preventDefault()
-    onError('')
-    setSaving(true)
-    try {
-      await onSave({ displayName, classId, password })
-      setPassword('')
-      await onDone()
-    } catch (err) {
-      onError(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form className="stack" onSubmit={save}>
-      <label>
-        {t('ФИО')}
-        <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-      </label>
-      <label>
-        {t('Класс')}
-        <select value={classId} onChange={(event) => setClassId(event.target.value)}>
-          <ClassOptGroups groups={groups} t={t} />
-        </select>
-      </label>
-      <label>
-        {t('Новый пароль')}
-        <input
-          type="password"
-          autoComplete="new-password"
-          placeholder={t('Оставьте пустым, чтобы не менять')}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
-      <button className="primary" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить')}</button>
-    </form>
   )
 }

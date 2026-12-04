@@ -152,6 +152,23 @@ export async function registrationOptions() {
   }
 }
 
+export async function allocateAccountWithRetry(base, insertAttempt, initialTaken = null) {
+  const taken = initialTaken || await usersRepo.findTakenLoginsByPrefixes([base])
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const candidateBase = attempt >= 3
+      ? `${base.slice(0, 22).replace(/\.+$/, '')}${crypto.randomInt(1000, 10000)}`
+      : base
+    const login = allocateUniqueLogin(candidateBase, taken)
+    try {
+      return await insertAttempt(login, attempt)
+    } catch (error) {
+      const loginConflict = usersRepo.isLoginTaken(error) || (error?.status === 409 && error?.message === 'Такой логин уже занят')
+      if (!loginConflict || attempt === 4) throw error
+    }
+  }
+  return null
+}
+
 export async function registerAccount(input) {
   const role = cleanText(input?.role ?? 'org')
   if (role !== 'org') fail('Сейчас доступна регистрация только для роли «Директор школы»')
@@ -168,36 +185,33 @@ export async function registerAccount(input) {
 
   const displayName = `${firstName} ${lastName}`
   const base = loginBaseFromName(displayName)
-  const taken = await usersRepo.findTakenLoginsByPrefixes([base])
   const passwordHash = await hashPassword(password)
   const createdAt = new Date().toISOString()
 
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const candidateBase = attempt >= 4
-      ? `${base.slice(0, 22).replace(/\.+$/, '')}${crypto.randomInt(1000, 10000)}`
-      : base
-    const login = allocateUniqueLogin(candidateBase, taken)
-    const id = crypto.randomUUID()
-    try {
-      await usersRepo.insertUser({
-        id,
-        login,
-        passwordHash,
-        createdAt,
-        role: 'org',
-        displayName,
-        regionId: null,
-        organizationId: org.id,
-        classId: null,
-        email,
-      })
-      return { user: await profile(id), passwordHash }
-    } catch (error) {
-      if (usersRepo.isEmailTaken(error)) fail('Эта почта уже зарегистрирована', 409)
-      if (usersRepo.isLoginTaken(error) && attempt < 4) continue
-      if (usersRepo.isLoginTaken(error)) fail('Не удалось подобрать свободный логин. Попробуйте снова', 409)
-      throw error
-    }
+  try {
+    return await allocateAccountWithRetry(base, async (login) => {
+      const id = crypto.randomUUID()
+      try {
+        await usersRepo.insertUser({
+          id,
+          login,
+          passwordHash,
+          createdAt,
+          role: 'org',
+          displayName,
+          regionId: null,
+          organizationId: org.id,
+          classId: null,
+          email,
+        })
+        return { user: await profile(id), passwordHash }
+      } catch (error) {
+        if (usersRepo.isEmailTaken(error)) fail('Эта почта уже зарегистрирована', 409)
+        throw error
+      }
+    })
+  } catch (error) {
+    if (usersRepo.isLoginTaken(error)) fail('Не удалось подобрать свободный логин. Попробуйте снова', 409)
+    throw error
   }
-  fail('Не удалось подобрать свободный логин. Попробуйте снова', 409)
 }

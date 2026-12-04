@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BANDS } from '../../lib/bands.js'
 import { formatNumber } from '../../lib/format.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
@@ -150,5 +151,64 @@ export function DashboardView({ stats }) {
       {byDistrict.map((item) => <DashboardChart key={item.caption} item={item} />)}
       {stats.table?.rows?.length > 0 && <DashboardTable table={stats.table} />}
     </section>
+  )
+}
+
+export function UserEditorForm({
+  initialName,
+  initialTargetId,
+  nameLabel = 'Имя',
+  targetLabel,
+  targetKey,
+  renderTargetOptions,
+  onSave,
+  onDone,
+  onError,
+}) {
+  const { t } = useI18n()
+  const [displayName, setDisplayName] = useState(initialName)
+  const [targetId, setTargetId] = useState(initialTargetId)
+  const [password, setPassword] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function save(event) {
+    event.preventDefault()
+    onError('')
+    setSaving(true)
+    try {
+      await onSave({ displayName, [targetKey]: targetId, password })
+      setPassword('')
+      await onDone()
+    } catch (err) {
+      onError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="stack" onSubmit={save}>
+      <label>
+        {t(nameLabel)}
+        <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+      </label>
+      <label>
+        {t(targetLabel)}
+        <select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+          {renderTargetOptions()}
+        </select>
+      </label>
+      <label>
+        {t('Новый пароль')}
+        <input
+          type="password"
+          autoComplete="new-password"
+          placeholder={t('Оставьте пустым, чтобы не менять')}
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+      </label>
+      <button className="primary" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить')}</button>
+    </form>
   )
 }

@@ -98,7 +98,14 @@ export default function Stats({ onLogout, base = '/host/quiz', listTo = '/host',
       backTo={person && session ? statsTo(`/${session.id}`) : session ? statsTo() : backTarget}
       backLabel={person && session ? 'К участникам запуска' : session ? 'Все запуски' : 'К квизам'}
       title={heading}
-      actions={<Link className="ghost" to={`${base}/${id}`}>{t('Править')}</Link>}
+      actions={(
+        <div className="row-actions">
+          {stats.runs > 0 && (
+            <a className="ghost" href={`/api/quizzes/${id}/stats/export?lang=${lang}`}>{t('Скачать Excel (.xlsx)')}</a>
+          )}
+          <Link className="ghost" to={`${base}/${id}`}>{t('Править')}</Link>
+        </div>
+      )}
     />
   )
 

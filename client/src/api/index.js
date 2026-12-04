@@ -1,5 +1,6 @@
 import { adminApi } from './admin.js'
 import { authApi } from './auth.js'
+import { exportApi } from './export.js'
 import { lessonsApi } from './lessons.js'
 import { quizzesApi } from './quizzes.js'
 import { roomsApi } from './rooms.js'
@@ -8,6 +9,7 @@ import { roomsApi } from './rooms.js'
 export const api = {
   ...authApi,
   ...adminApi,
+  ...exportApi,
   ...lessonsApi,
   ...quizzesApi,
   ...roomsApi,

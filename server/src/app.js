@@ -6,6 +6,7 @@ import { config } from './infrastructure/config.js'
 import { bootstrap, jsonBody, securityHeaders, socketBridge } from './transport/http/middleware.js'
 import { registerAdminRoutes } from './transport/http/routes/admin.js'
 import { registerAuthRoutes } from './transport/http/routes/auth.js'
+import { registerExportRoutes } from './transport/http/routes/export.js'
 import { registerFallbacks } from './transport/http/routes/fallbacks.js'
 import { registerLessonRoutes } from './transport/http/routes/lessons.js'
 import { registerQuizRoutes } from './transport/http/routes/quizzes.js'
@@ -37,6 +38,7 @@ export function createApp() {
   registerSystemRoutes(app)
   registerAuthRoutes(app)
   registerAdminRoutes(app)
+  registerExportRoutes(app)
   registerLessonRoutes(app)
   registerQuizRoutes(app)
   registerRoomRoutes(app)

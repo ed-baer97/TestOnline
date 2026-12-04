@@ -13,6 +13,16 @@ test('шаблоны Excel для полного импорта и списка 
   assert.deepEqual(fioBook.worksheets[0].getRow(1).values.slice(1), ['ФИО'])
   assert.equal(fioBook.worksheets[0].getRow(2).getCell(1).value, 'Иванов Иван Иванович')
   assert.equal(fioBook.worksheets[0].getRow(3).getCell(1).value, 'Қасымова Аида Серікқызы')
+
+  const kkFioBook = new ExcelJS.Workbook()
+  await kkFioBook.xlsx.load(await learnersTemplate('fio', 'kk'))
+  assert.equal(kkFioBook.worksheets[0].name, 'Тестіленушілер')
+  assert.deepEqual(kkFioBook.worksheets[0].getRow(1).values.slice(1), ['Аты-жөні'])
+
+  const kkFullBook = new ExcelJS.Workbook()
+  await kkFullBook.xlsx.load(await learnersTemplate('full', 'kk'))
+  assert.equal(kkFullBook.worksheets[0].name, 'Тестіленушілер')
+  assert.deepEqual(kkFullBook.worksheets[0].getRow(1).values.slice(1), ['Сынып', 'Аты-жөні', 'Логин', 'Құпия сөз'])
 })
 
 test('выгрузка логинов и паролей в Excel: RU/KK, организация, защита от формул и текстовый формат', async () => {

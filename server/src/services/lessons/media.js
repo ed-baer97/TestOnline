@@ -5,6 +5,7 @@ import { cleanText } from '../../domain/text.js'
 import { ensureMediaDir, mediaFileStat, writeVideoStreamOrBuffer } from '../../infrastructure/mediaStorage.js'
 import * as lessonFilesRepo from '../../repositories/lessonFiles.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
+import { questionsFromXlsx } from '../quizExcel.js'
 import { canSee, mustLesson } from './access.js'
 import { getLesson } from './catalog.js'
 import { dropLessonFiles, filePath, fileUrl, mediaFileName, mediaPath, removeVideoFile, storeFile } from './files.js'
@@ -85,4 +86,9 @@ export async function importPptx(actor, buffer, lang = 'ru') {
       : { ...rest, imageFileId: fileId, imageUrl: fileUrl(fileId) })
   }
   return { slides, truncated: parsed.truncated }
+}
+
+export async function importLessonQuestions(actor, buffer) {
+  assertRole(actor, 'super')
+  return questionsFromXlsx(buffer, { maxQuestions: 20, includeTimeLimit: false })
 }

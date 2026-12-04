@@ -17,6 +17,7 @@ import {
   deleteRegion,
   deleteRegionalAdmin,
   deleteTrack,
+  exportExistingLearners,
   exportLearnersWorkbook,
   importLearners,
   importLearnersList,
@@ -165,7 +166,8 @@ export function registerAdminRoutes(app) {
       return
     }
     const mode = req.query.mode === 'fio' ? 'fio' : 'full'
-    const buffer = await learnersTemplate(mode)
+    const lang = req.query.lang === 'kk' ? 'kk' : 'ru'
+    const buffer = await learnersTemplate(mode, lang)
     const filename = mode === 'fio' ? 'spisok-fio-shablon.xlsx' : 'testiruemye-shablon.xlsx'
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
@@ -180,7 +182,13 @@ export function registerAdminRoutes(app) {
   app.post('/api/admin/learners/bulk', guard, express.json({ limit: '2mb' }), route(async (req, res) => {
     res.json(await importLearnersList(req.user, req.body || {}))
   }))
-  app.post('/api/admin/learners/export', guard, express.json({ limit: '2mb' }), route(async (req, res) => {
+  app.get('/api/admin/learners/export', guard, route(async (req, res) => {
+    const buffer = await exportExistingLearners(req.user, req.query)
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', 'attachment; filename="spisok-testiruemyh.xlsx"')
+    res.send(Buffer.from(buffer))
+  }))
+  app.post('/api/admin/learners/export', guard, express.json({ limit: '5mb' }), route(async (req, res) => {
     const buffer = await exportLearnersWorkbook(req.user, req.body || {})
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Disposition', 'attachment; filename="paroli-testiruemyh.xlsx"')

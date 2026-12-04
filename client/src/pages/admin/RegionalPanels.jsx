@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Drawer } from '../../components/Drawer.jsx'
 import { PageHeader } from '../../components/kit.jsx'
 import { DataTable } from '../../components/table.jsx'
-import { GroupChecks, Notice } from '../../components/admin/ui.jsx'
+import { GroupChecks, Notice, UserEditorForm } from '../../components/admin/ui.jsx'
 import { groupLabels } from '../../lib/bands.js'
 import { useOrganizations, useOrgStaff } from '../../state/admin/organizations.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
@@ -395,10 +395,15 @@ export function OrgStaff() {
         subtitle={editingAdmin?.login}
       >
         {editingAdmin && (
-          <OrgAdminEditor
+          <UserEditorForm
             key={editingAdmin.id}
-            person={editingAdmin}
-            organizations={organizations}
+            initialName={editingAdmin.displayName}
+            initialTargetId={editingAdmin.organizationId}
+            targetLabel="Организация"
+            targetKey="organizationId"
+            renderTargetOptions={() => organizations.map((org) => (
+              <option key={org.id} value={org.id}>{pick(lang, org.name, org.nameKk)}</option>
+            ))}
             onSave={(body) => saveAdmin(editingAdmin.id, body)}
             onDone={async () => {
               await load()
@@ -409,54 +414,5 @@ export function OrgStaff() {
         )}
       </Drawer>
     </section>
-  )
-}
-
-function OrgAdminEditor({ person, organizations, onSave, onDone, onError }) {
-  const { lang, t } = useI18n()
-  const [displayName, setDisplayName] = useState(person.displayName)
-  const [organizationId, setOrganizationId] = useState(person.organizationId)
-  const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  async function save(event) {
-    event.preventDefault()
-    onError('')
-    setSaving(true)
-    try {
-      await onSave({ displayName, organizationId, password })
-      setPassword('')
-      await onDone()
-    } catch (err) {
-      onError(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form className="stack" onSubmit={save}>
-      <label>
-        {t('Имя')}
-        <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-      </label>
-      <label>
-        {t('Организация')}
-        <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)}>
-          {organizations.map((org) => <option key={org.id} value={org.id}>{pick(lang, org.name, org.nameKk)}</option>)}
-        </select>
-      </label>
-      <label>
-        {t('Новый пароль')}
-        <input
-          type="password"
-          autoComplete="new-password"
-          placeholder={t('Оставьте пустым, чтобы не менять')}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
-      <button className="primary" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить')}</button>
-    </form>
   )
 }

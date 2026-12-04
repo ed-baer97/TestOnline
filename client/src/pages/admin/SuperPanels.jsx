@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Drawer } from '../../components/Drawer.jsx'
 import { PageHeader } from '../../components/kit.jsx'
 import { DataTable } from '../../components/table.jsx'
-import { Notice } from '../../components/admin/ui.jsx'
+import { Notice, UserEditorForm } from '../../components/admin/ui.jsx'
 import { useRegionalStaff, useRegions } from '../../state/admin/regions.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 
@@ -268,10 +268,15 @@ export function RegionalStaff() {
         subtitle={editingAdmin?.login}
       >
         {editingAdmin && (
-          <RegionAdminEditor
+          <UserEditorForm
             key={editingAdmin.id}
-            person={editingAdmin}
-            regions={regions}
+            initialName={editingAdmin.displayName}
+            initialTargetId={editingAdmin.regionId}
+            targetLabel="Регион"
+            targetKey="regionId"
+            renderTargetOptions={() => regions.map((region) => (
+              <option key={region.id} value={region.id}>{pick(lang, region.name, region.nameKk)}</option>
+            ))}
             onSave={(body) => saveAdmin(editingAdmin.id, body)}
             onDone={async () => {
               await load()
@@ -282,54 +287,5 @@ export function RegionalStaff() {
         )}
       </Drawer>
     </section>
-  )
-}
-
-function RegionAdminEditor({ person, regions, onSave, onDone, onError }) {
-  const { lang, t } = useI18n()
-  const [displayName, setDisplayName] = useState(person.displayName)
-  const [regionId, setRegionId] = useState(person.regionId)
-  const [password, setPassword] = useState('')
-  const [saving, setSaving] = useState(false)
-
-  async function save(event) {
-    event.preventDefault()
-    onError('')
-    setSaving(true)
-    try {
-      await onSave({ displayName, regionId, password })
-      setPassword('')
-      await onDone()
-    } catch (err) {
-      onError(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form className="stack" onSubmit={save}>
-      <label>
-        {t('Имя')}
-        <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-      </label>
-      <label>
-        {t('Регион')}
-        <select value={regionId} onChange={(event) => setRegionId(event.target.value)}>
-          {regions.map((region) => <option key={region.id} value={region.id}>{pick(lang, region.name, region.nameKk)}</option>)}
-        </select>
-      </label>
-      <label>
-        {t('Новый пароль')}
-        <input
-          type="password"
-          autoComplete="new-password"
-          placeholder={t('Оставьте пустым, чтобы не менять')}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
-      </label>
-      <button className="primary" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить')}</button>
-    </form>
   )
 }

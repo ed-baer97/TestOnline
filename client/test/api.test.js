@@ -14,6 +14,7 @@ import {
   maxAllowedSlide,
 } from '../src/state/lessonView.js'
 import { forgetPlayerToken, readHostToken, readPlayerToken, saveHostToken, savePlayerToken } from '../src/state/roomTokens.js'
+import { safeCsvCell } from '../src/state/export.js'
 
 const calls = []
 let reply = { status: 200, body: { ok: true } }
@@ -98,6 +99,7 @@ const cases = [
   [() => api.deleteLessonVideo('s1', 'kk'), send('/api/admin/lessons/s1/video?lang=kk', 'DELETE')],
   [() => api.importPptx(pptx), upload('/api/admin/lessons/pptx?lang=ru', 'POST', pptx, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'X-Lang': 'ru' })],
   [() => api.importPptx(pptx, 'kk'), upload('/api/admin/lessons/pptx?lang=kk', 'POST', pptx, { 'Content-Type': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'X-Lang': 'kk' })],
+  [() => api.importLessonQuestions(xlsx), upload('/api/admin/lessons/questions/import', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
   [() => api.deleteLesson('s1'), send('/api/admin/lessons/s1', 'DELETE')],
   [() => api.lessonSections(), get('/api/admin/lesson-sections')],
   [() => api.createLessonSection({ name: 'Б' }), send('/api/admin/lesson-sections', 'POST', { name: 'Б' })],
@@ -127,7 +129,7 @@ const cases = [
 ]
 
 test('каждый метод api отправляет тот же запрос', async () => {
-  assert.equal(cases.length, Object.keys(api).length + 8)
+  assert.equal(cases.length, Object.keys(api).length + 6)
   for (const [run, expected] of cases) {
     calls.length = 0
     assert.deepEqual(await run(), { ok: true })
@@ -136,12 +138,32 @@ test('каждый метод api отправляет тот же запрос'
   }
 })
 
-test('exportLearnersExcel отправляет POST и возвращает Blob', async () => {
+test('exportLearnersExcel, exportExistingLearnersExcel и exportTableExcel возвращают Blob', async () => {
   calls.length = 0
   const blob = await api.exportLearnersExcel({ learners: [{ login: 'a', password: 'b' }], lang: 'ru' })
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0], send('/api/admin/learners/export', 'POST', { learners: [{ login: 'a', password: 'b' }], lang: 'ru' }))
   assert.ok(blob instanceof Blob)
+
+  calls.length = 0
+  const listBlob = await api.exportExistingLearnersExcel({ organizationId: 'o1', classId: '', search: 'Аида', lang: 'kk' })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], get('/api/admin/learners/export?organizationId=o1&search=%D0%90%D0%B8%D0%B4%D0%B0&lang=kk'))
+  assert.ok(listBlob instanceof Blob)
+
+  calls.length = 0
+  const tableBlob = await api.exportTableExcel({ filename: 'regions', columns: ['Область'], rows: [['Мангистау']] })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], send('/api/export/excel', 'POST', { filename: 'regions', columns: ['Область'], rows: [['Мангистау']] }))
+  assert.ok(tableBlob instanceof Blob)
+})
+
+test('safeCsvCell защищает от формул и экранирует кавычки', () => {
+  assert.equal(safeCsvCell('=SUM(1,2)'), '"\'=SUM(1,2)"')
+  assert.equal(safeCsvCell('+100'), '"\'+100"')
+  assert.equal(safeCsvCell('-5'), '"\'-5"')
+  assert.equal(safeCsvCell('@cmd'), '"\'@cmd"')
+  assert.equal(safeCsvCell('Школа "№3"'), '"Школа ""№3"""')
 })
 
 test('файлы проверяются до отправки', async () => {
@@ -154,6 +176,8 @@ test('файлы проверяются до отправки', async () => {
     [() => api.importPptx({ name: 'a.pptx', size: 30 * 1024 * 1024 + 1 }), 'Презентация больше 30 МБ'],
     [() => api.importQuestions({ name: 'a.xls', size: 1 }), 'Нужен файл Excel .xlsx'],
     [() => api.importQuestions({ name: 'a.xlsx', size: 2 * 1024 * 1024 + 1 }), 'Файл больше 2 МБ'],
+    [() => api.importLessonQuestions({ name: 'a.xls', size: 1 }), 'Нужен файл Excel .xlsx'],
+    [() => api.importLessonQuestions({ name: 'a.xlsx', size: 2 * 1024 * 1024 + 1 }), 'Файл больше 2 МБ'],
   ]
   for (const [run, message] of rejects) await assert.rejects(run, { message })
   assert.equal(calls.length, 0)

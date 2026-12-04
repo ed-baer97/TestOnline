@@ -1,6 +1,7 @@
 import crypto from 'node:crypto'
 import ExcelJS from 'exceljs'
 import { appError } from '../domain/errors.js'
+import { cellText, loadFirstSheet, safeExcelText, sanitizeSheetName, styleSheet } from './excelUtils.js'
 
 const THEME = ['FFFFFF', '000000', 'E7E6E6', '44546A', '5B9BD5', 'ED7D31', 'A9D08E', 'FFC000', '4472C4', '70AD47']
 const INDEXED = [
@@ -14,23 +15,7 @@ const INDEXED = [
   '003366', '339966', '003300', '333300', '993300', '993366', '333399', '333333',
 ]
 
-function clean(value) {
-  return String(value ?? '')
-    .replace(/[\r\n\t]+/g, ' ')
-    .replace(/[\u0000-\u001F]/g, '')
-    .trim()
-    .replace(/\s+/g, ' ')
-}
-
-function cellText(value) {
-  if (value == null) return ''
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return clean(value)
-  if (value instanceof Date) return clean(value.toLocaleDateString('ru-RU'))
-  if (Array.isArray(value.richText)) return clean(value.richText.map((part) => part.text || '').join(''))
-  if (value.result != null) return cellText(value.result)
-  if (typeof value.text === 'string') return clean(value.text)
-  return ''
-}
+const YELLOW_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
 
 function rgbOf(hex) {
   const value = String(hex || '').replace(/^#/, '')
@@ -79,43 +64,49 @@ export function isHighlighted(cell) {
   return !isWhite(rgb)
 }
 
-export async function templateWorkbook() {
+export async function templateWorkbook(lang = 'ru') {
+  const kk = lang === 'kk'
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('Вопросы')
-  sheet.columns = [
-    { header: 'Вопрос', width: 42 },
-    { header: 'Вариант 1', width: 24 },
-    { header: 'Вариант 2', width: 24 },
-    { header: 'Вариант 3', width: 24 },
-    { header: 'Вариант 4', width: 28 },
-  ]
-  const yellow = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } }
-  const samples = [
-    ['Столица Франции?', 'Париж', 'Рим', 'Берлин', 'Мадрид'],
-    ['Сколько будет 7 × 8?', '56', '54', '64', '48'],
-  ]
+  const sheet = workbook.addWorksheet(kk ? 'Сұрақтар' : 'Вопросы')
+  sheet.columns = kk
+    ? [
+        { header: 'Сұрақ', width: 42 },
+        { header: 'Нұсқа 1', width: 24 },
+        { header: 'Нұсқа 2', width: 24 },
+        { header: 'Нұсқа 3', width: 24 },
+        { header: 'Нұсқа 4', width: 28 },
+      ]
+    : [
+        { header: 'Вопрос', width: 42 },
+        { header: 'Вариант 1', width: 24 },
+        { header: 'Вариант 2', width: 24 },
+        { header: 'Вариант 3', width: 24 },
+        { header: 'Вариант 4', width: 28 },
+      ]
+  const samples = kk
+    ? [
+        ['Қазақстанның астанасы қай қала?', 'Астана', 'Алматы', 'Шымкент', 'Ақтау'],
+        ['7 × 8 нешеге тең?', '56', '54', '64', '48'],
+      ]
+    : [
+        ['Столица Франции?', 'Париж', 'Рим', 'Берлин', 'Мадрид'],
+        ['Сколько будет 7 × 8?', '56', '54', '64', '48'],
+      ]
   for (const values of samples) {
     const row = sheet.addRow(values)
-    row.getCell(2).fill = yellow
+    row.getCell(2).fill = YELLOW_FILL
   }
   sheet.getRow(1).font = { bold: true }
   return workbook.xlsx.writeBuffer()
 }
 
-export async function questionsFromXlsx(buffer) {
-  const workbook = new ExcelJS.Workbook()
-  try {
-    await workbook.xlsx.load(buffer)
-  } catch {
-    throw appError('Не удалось прочитать файл. Нужен Excel .xlsx')
-  }
-  const sheet = workbook.worksheets[0]
-  if (!sheet) throw appError('В файле нет листа')
+export async function questionsFromXlsx(buffer, { maxQuestions = 50, includeTimeLimit = true } = {}) {
+  const sheet = await loadFirstSheet(buffer)
 
   const questions = []
   let headerSkipped = false
   sheet.eachRow({ includeEmpty: false }, (row) => {
-    if (questions.length > 50) return
+    if (questions.length > maxQuestions) return
     const text = cellText(row.getCell(1).value)
     const options = []
     let correctIndex = -1
@@ -132,7 +123,7 @@ export async function questionsFromXlsx(buffer) {
       options.push({ text: optionText })
     }
     if (!text && options.length === 0) return
-    if (!headerSkipped && questions.length === 0 && /^(вопрос|question)$/i.test(text) && marks === 0) {
+    if (!headerSkipped && questions.length === 0 && /^(вопрос|question|сұрақ)$/i.test(text) && marks === 0) {
       headerSkipped = true
       return
     }
@@ -141,16 +132,169 @@ export async function questionsFromXlsx(buffer) {
     if (options.length < 2 || options.length > 4) throw appError(`${label}: нужно от 2 до 4 вариантов`)
     if (marks === 0) throw appError(`${label}: залейте правильный ответ цветом, отличным от белого`)
     if (marks > 1) throw appError(`${label}: цветом можно отметить только один ответ`)
-    questions.push({
+    const question = {
       id: crypto.randomUUID(),
       text,
-      timeLimit: 20,
       options,
       correctIndex,
-    })
+    }
+    if (includeTimeLimit) question.timeLimit = 20
+    questions.push(question)
   })
 
   if (questions.length < 1) throw appError('В файле нет вопросов')
-  if (questions.length > 50) throw appError('Максимум 50 вопросов')
+  if (questions.length > maxQuestions) throw appError(`Максимум ${maxQuestions} вопросов`)
   return questions
+}
+
+export async function quizToXlsx(quiz, lang = 'ru') {
+  const kk = lang === 'kk'
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet(sanitizeSheetName(quiz?.title, kk ? 'Сұрақтар' : 'Вопросы'))
+  sheet.columns = kk
+    ? [
+        { header: 'Сұрақ', width: 44 },
+        { header: 'Нұсқа 1', width: 24 },
+        { header: 'Нұсқа 2', width: 24 },
+        { header: 'Нұсқа 3', width: 24 },
+        { header: 'Нұсқа 4', width: 24 },
+      ]
+    : [
+        { header: 'Вопрос', width: 44 },
+        { header: 'Вариант 1', width: 24 },
+        { header: 'Вариант 2', width: 24 },
+        { header: 'Вариант 3', width: 24 },
+        { header: 'Вариант 4', width: 24 },
+      ]
+  for (const question of quiz?.questions || []) {
+    const options = Array.isArray(question.options) ? question.options : []
+    const row = sheet.addRow([
+      safeExcelText(question.text),
+      ...options.map((option) => safeExcelText(option?.text || '')),
+    ])
+    const correctIndex = Number(question.correctIndex)
+    if (Number.isInteger(correctIndex) && correctIndex >= 0 && correctIndex < options.length) {
+      row.getCell(correctIndex + 2).fill = YELLOW_FILL
+    }
+  }
+  sheet.getRow(1).font = { bold: true }
+  sheet.views = [{ state: 'frozen', ySplit: 1 }]
+  return workbook.xlsx.writeBuffer()
+}
+
+function formatStatsDate(value, kk) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return new Intl.DateTimeFormat(kk ? 'kk-KZ' : 'ru-RU', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+  }).format(date)
+}
+
+export async function quizStatsToXlsx(stats, lang = 'ru') {
+  const kk = lang === 'kk'
+  const workbook = new ExcelJS.Workbook()
+
+  const runsSheet = workbook.addWorksheet(kk ? 'Іске қосулар' : 'Запуски')
+  runsSheet.columns = kk
+    ? [
+        { header: 'Күні', width: 20 },
+        { header: 'Қолжетімділік', width: 16 },
+        { header: 'Код', width: 12 },
+        { header: 'Қатысушылар', width: 16 },
+        { header: 'Орташа ұпай', width: 16 },
+        { header: 'Ең жоғары ұпай', width: 18 },
+      ]
+    : [
+        { header: 'Дата', width: 20 },
+        { header: 'Доступ', width: 16 },
+        { header: 'Код', width: 12 },
+        { header: 'Участников', width: 16 },
+        { header: 'Средний балл', width: 16 },
+        { header: 'Лучший балл', width: 18 },
+      ]
+
+  const playersSheet = workbook.addWorksheet(kk ? 'Қатысушылар' : 'Участники')
+  playersSheet.columns = kk
+    ? [
+        { header: 'Іске қосу күні', width: 20 },
+        { header: 'Код', width: 12 },
+        { header: 'Орын', width: 10 },
+        { header: 'Қатысушы', width: 28 },
+        { header: 'Ұпай', width: 12 },
+        { header: 'Дұрыс', width: 12 },
+        { header: 'Қате', width: 12 },
+      ]
+    : [
+        { header: 'Дата запуска', width: 20 },
+        { header: 'Код', width: 12 },
+        { header: 'Место', width: 10 },
+        { header: 'Участник', width: 28 },
+        { header: 'Баллы', width: 12 },
+        { header: 'Верных', width: 12 },
+        { header: 'Ошибок', width: 12 },
+      ]
+
+  for (const session of stats?.sessions || []) {
+    const when = formatStatsDate(session.startedAt || session.finishedAt, kk)
+    const access = session.access === 'private'
+      ? (kk ? 'Жеке' : 'Приватный')
+      : (kk ? 'Ашық' : 'Публичный')
+    const code = String(session.code || '')
+    const runRow = runsSheet.addRow([
+      when,
+      access,
+      code,
+      Number(session.playerCount || 0),
+      session.averageScore == null ? '' : Number(session.averageScore),
+      session.topScore == null ? '' : Number(session.topScore),
+    ])
+    runRow.getCell(3).numFmt = '@'
+
+    for (const player of session.players || []) {
+      const hasAnswers = Array.isArray(player.answers)
+      const right = hasAnswers ? player.answers.filter((item) => item.ok).length : ''
+      const wrong = hasAnswers ? player.answers.length - right : ''
+      const playerRow = playersSheet.addRow([
+        when,
+        code,
+        player.rank == null ? '' : Number(player.rank),
+        safeExcelText(player.name || ''),
+        Number(player.score || 0),
+        right,
+        wrong,
+      ])
+      playerRow.getCell(2).numFmt = '@'
+    }
+  }
+
+  const questionsSheet = workbook.addWorksheet(kk ? 'Сұрақтар' : 'Вопросы')
+  questionsSheet.columns = kk
+    ? [
+        { header: 'Сұрақ', width: 46 },
+        { header: 'Жауаптар', width: 14 },
+        { header: 'Дұрыс', width: 14 },
+        { header: 'Дұрыс үлесі (%)', width: 18 },
+      ]
+    : [
+        { header: 'Вопрос', width: 46 },
+        { header: 'Ответов', width: 14 },
+        { header: 'Верных', width: 14 },
+        { header: 'Доля верных (%)', width: 18 },
+      ]
+
+  for (const question of stats?.questions || []) {
+    questionsSheet.addRow([
+      safeExcelText(question.text || ''),
+      Number(question.total || 0),
+      Number(question.correct || 0),
+      question.rate == null ? '' : Number(question.rate),
+    ])
+  }
+
+  styleSheet(runsSheet, { freezeHeader: true, autoFilter: true })
+  styleSheet(playersSheet, { freezeHeader: true, autoFilter: true })
+  styleSheet(questionsSheet, { freezeHeader: true, autoFilter: true })
+  return workbook.xlsx.writeBuffer()
 }

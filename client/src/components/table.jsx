@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react'
 import { formatNumber } from '../lib/format.js'
+import { downloadCsv, downloadExcelTable } from '../state/export.js'
 import { useI18n } from '../state/i18n.jsx'
 import { SearchBox } from './kit.jsx'
 
@@ -25,20 +26,17 @@ function exportText(column, row, lang, t) {
   return typeof value === 'string' ? t(value) : String(value)
 }
 
-function downloadCsv(name, columns, rows, lang, t) {
-  const header = columns.map((column) => `"${t(column.label).replace(/"/g, '""')}"`).join(';')
-  const lines = rows.map((row) => columns.map((column) => `"${String(exportText(column, row, lang, t)).replace(/"/g, '""')}"`).join(';'))
-  const blob = new Blob([`\uFEFF${[header, ...lines].join('\r\n')}`], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${name}.csv`
-  link.click()
-  URL.revokeObjectURL(url)
+function excelValue(column, row, lang, t) {
+  if (column.exportValue) return column.exportValue(row)
+  const value = cellValue(column, row)
+  if (value == null) return ''
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'object') return (lang === 'kk' && value.kk ? value.kk : value.ru) ?? ''
+  return typeof value === 'string' ? t(value) : String(value)
 }
 
 // Таблица с сортировкой по колонкам, поиском, постраничным показом,
-// раскрывающимися строками и выгрузкой в CSV.
+// раскрывающимися строками и выгрузкой в Excel/CSV.
 export function DataTable({
   caption,
   columns,
@@ -61,6 +59,8 @@ export function DataTable({
   const [query, setQuery] = useState('')
   const [shown, setShown] = useState(pageSize)
   const [open, setOpen] = useState(() => new Set())
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
 
   const keyOf = typeof rowKey === 'function' ? rowKey : (row) => row[rowKey]
 
@@ -106,6 +106,26 @@ export function DataTable({
     })
   }
 
+  async function handleExcelExport() {
+    setExportError('')
+    setExporting(true)
+    try {
+      await downloadExcelTable({
+        filename: exportName,
+        sheetName: caption ? t(caption) : exportName,
+        columns: visibleColumns,
+        rows: sorted,
+        lang,
+        t,
+        exportValue: excelValue,
+      })
+    } catch (err) {
+      setExportError(err.message)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   const hasTools = Boolean(search || exportName || toolbar)
   const body = (
     <>
@@ -117,14 +137,20 @@ export function DataTable({
               {toolbar}
               {search && <SearchBox value={query} onChange={(value) => { setQuery(value); setShown(pageSize) }} placeholder={searchPlaceholder} />}
               {exportName && rows.length > 0 && (
-                <button className="ghost small" type="button" onClick={() => downloadCsv(exportName, visibleColumns, sorted, lang, t)}>
-                  {t('Скачать CSV')}
-                </button>
+                <>
+                  <button className="ghost small" type="button" disabled={exporting} onClick={handleExcelExport}>
+                    {t(exporting ? 'Выгрузка…' : 'Скачать Excel (.xlsx)')}
+                  </button>
+                  <button className="ghost small" type="button" onClick={() => downloadCsv(exportName, visibleColumns, sorted, lang, t, exportText)}>
+                    {t('Скачать CSV')}
+                  </button>
+                </>
               )}
             </div>
           )}
         </div>
       )}
+      {exportError && <p className="form-error">{t(exportError)}</p>}
       {sorted.length === 0 ? (
         <p className="muted table-empty">{query ? t('Ничего не найдено') : t(empty)}</p>
       ) : (

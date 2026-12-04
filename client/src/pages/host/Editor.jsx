@@ -7,7 +7,7 @@ import { blankQuestion, useQuizEditor } from '../../state/host/quizzes.js'
 import { useI18n } from '../../state/i18n.jsx'
 
 export default function Editor({ onLogout, embedded = false }) {
-  const { t } = useI18n()
+  const { lang, t } = useI18n()
   const { id } = useParams()
   const navigate = useNavigate()
   const editorBase = embedded ? '/admin/quizzes' : '/host/quiz'
@@ -72,7 +72,10 @@ export default function Editor({ onLogout, embedded = false }) {
               }}
             />
           </label>
-          <a className="ghost" href="/api/template">{t('Скачать шаблон')}</a>
+          <a className="ghost" href={`/api/template?lang=${lang}`}>{t('Скачать шаблон')}</a>
+          {id && id !== 'new' && (
+            <a className="ghost" href={`/api/quizzes/${id}/export?lang=${lang}`}>{t('Скачать Excel')}</a>
+          )}
           {error && <span className="form-error">{t(error)}</span>}
           {saved && <span className="saved">{t(saved)}</span>}
         </div>

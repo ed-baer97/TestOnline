@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import ExcelJS from 'exceljs'
 import { assertRole } from '../../domain/access.js'
 import { allocateUniqueLogin, generatePassword, loginBaseFromName, normalizeAccount, parseFioLines } from '../../domain/accounts.js'
 import { fail } from '../../domain/errors.js'
@@ -7,39 +8,47 @@ import { cleanText } from '../../domain/text.js'
 import { hashPassword } from '../../infrastructure/passwords.js'
 import * as classesRepo from '../../repositories/classes.js'
 import * as usersRepo from '../../repositories/users.js'
+import { allocateAccountWithRetry } from '../accounts.js'
+import { cellText, loadFirstSheet, safeExcelText, styleSheet } from '../excelUtils.js'
 import { classInOrg, mustOrg, resolveTargetOrgId } from './scope.js'
 
-export async function learnersTemplate(mode = 'full') {
-  const ExcelJS = (await import('exceljs')).default
+export async function learnersTemplate(mode = 'full', lang = 'ru') {
+  const kk = lang === 'kk'
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('Тестируемые')
+  const sheet = workbook.addWorksheet(kk ? 'Тестіленушілер' : 'Тестируемые')
   if (mode === 'fio') {
-    sheet.columns = [{ header: 'ФИО', width: 38 }]
-    sheet.addRow(['Иванов Иван Иванович'])
-    sheet.addRow(['Қасымова Аида Серікқызы'])
+    sheet.columns = [{ header: kk ? 'Аты-жөні' : 'ФИО', width: 38 }]
+    if (kk) {
+      sheet.addRow(['Қасымова Аида Серікқызы'])
+      sheet.addRow(['Сейітов Нұрлан Абайұлы'])
+    } else {
+      sheet.addRow(['Иванов Иван Иванович'])
+      sheet.addRow(['Қасымова Аида Серікқызы'])
+    }
   } else {
-    sheet.columns = [
-      { header: 'Класс', width: 18 },
-      { header: 'Имя', width: 32 },
-      { header: 'Логин', width: 22 },
-      { header: 'Пароль', width: 18 },
-    ]
-    sheet.addRow(['5а', 'Арман Сериков', '', ''])
-    sheet.addRow(['5а', 'Аида Нурланова', 'aida.n', ''])
+    sheet.columns = kk
+      ? [
+          { header: 'Сынып', width: 18 },
+          { header: 'Аты-жөні', width: 32 },
+          { header: 'Логин', width: 22 },
+          { header: 'Құпия сөз', width: 18 },
+        ]
+      : [
+          { header: 'Класс', width: 18 },
+          { header: 'Имя', width: 32 },
+          { header: 'Логин', width: 22 },
+          { header: 'Пароль', width: 18 },
+        ]
+    if (kk) {
+      sheet.addRow(['5а', 'Арман Серіков', '', ''])
+      sheet.addRow(['5а', 'Аида Нұрланова', 'aida.n', ''])
+    } else {
+      sheet.addRow(['5а', 'Арман Сериков', '', ''])
+      sheet.addRow(['5а', 'Аида Нурланова', 'aida.n', ''])
+    }
   }
   sheet.getRow(1).font = { bold: true }
   return workbook.xlsx.writeBuffer()
-}
-
-function cellText(value) {
-  if (value == null) return ''
-  if (typeof value === 'object') {
-    if (Array.isArray(value.richText)) return cleanText(value.richText.map((part) => part.text || '').join(''))
-    if (value.result != null) return cellText(value.result)
-    if (typeof value.text === 'string') return cleanText(value.text)
-    return ''
-  }
-  return cleanText(value)
 }
 
 const RE_CLASS = /^(класс|группа|сынып|топ|class|group)$/i
@@ -156,28 +165,19 @@ async function insertAutoLearnerWithRetry(row, passwordHash, createdAt, organiza
   const freshTaken = await usersRepo.findTakenLoginsByPrefixes([row.loginBase])
   for (const item of freshTaken) reserved.add(item)
 
-  for (let retry = 0; retry < 5; retry += 1) {
-    const candidateBase = retry >= 3
-      ? `${row.loginBase.slice(0, 22).replace(/\.+$/, '')}${crypto.randomInt(1000, 10000)}`
-      : row.loginBase
-    const nextLogin = allocateUniqueLogin(candidateBase, reserved)
+  return allocateAccountWithRetry(row.loginBase, async (nextLogin) => {
     const nextId = crypto.randomUUID()
-    try {
-      await usersRepo.insertLearner({
-        id: nextId,
-        login: nextLogin,
-        passwordHash,
-        createdAt,
-        displayName: row.displayName,
-        organizationId,
-        classId: row.klass.id,
-      })
-      return { id: nextId, displayName: row.displayName, login: nextLogin, password: row.password, classLabel: row.klass.label }
-    } catch (inner) {
-      if (!usersRepo.isLoginTaken(inner) || retry === 4) throw inner
-    }
-  }
-  return null
+    await usersRepo.insertLearner({
+      id: nextId,
+      login: nextLogin,
+      passwordHash,
+      createdAt,
+      displayName: row.displayName,
+      organizationId,
+      classId: row.klass.id,
+    })
+    return { id: nextId, displayName: row.displayName, login: nextLogin, password: row.password, classLabel: row.klass.label }
+  }, reserved)
 }
 
 async function insertLearnerBatch(organizationId, rows, errors, emptyMessage = 'В файле нет тестируемых') {
@@ -264,17 +264,7 @@ async function insertLearnerBatch(organizationId, rows, errors, emptyMessage = '
 
 export async function importLearners(actor, buffer, options = {}) {
   const organizationId = await resolveTargetOrgId(actor, options?.organizationId)
-  if (!Buffer.isBuffer(buffer) || !buffer.length) fail('Файл пустой')
-  const bytes = buffer
-  const ExcelJS = (await import('exceljs')).default
-  const workbook = new ExcelJS.Workbook()
-  try {
-    await workbook.xlsx.load(bytes)
-  } catch {
-    fail('Не удалось прочитать файл. Нужен Excel .xlsx')
-  }
-  const sheet = workbook.worksheets[0]
-  if (!sheet) fail('В файле нет листа')
+  const sheet = await loadFirstSheet(buffer)
 
   const org = await mustOrg(organizationId)
   const classes = (await classesRepo.listClassesWithTracks(organizationId))
@@ -392,11 +382,6 @@ export async function importLearnersList(actor, input) {
   return insertLearnerBatch(organizationId, rows, errors, 'Введите хотя бы одно ФИО')
 }
 
-function safeExcelText(value) {
-  const text = cleanText(value)
-  return /^[=+\-@]/.test(text) ? `'${text}` : text
-}
-
 export async function exportLearnersWorkbook(actor, input) {
   assertRole(actor, 'org', 'super')
   const list = input?.learners
@@ -404,7 +389,6 @@ export async function exportLearnersWorkbook(actor, input) {
   if (list.length > 5000) fail('За один раз можно выгрузить до 5000 строк')
   const kk = input?.lang === 'kk'
   const orgName = cleanText(input?.organizationName)
-  const ExcelJS = (await import('exceljs')).default
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet(kk ? 'Логиндер мен құпия сөздер' : 'Логины и пароли')
   const columns = []
@@ -433,5 +417,43 @@ export async function exportLearnersWorkbook(actor, input) {
     row.getCell(passCol).numFmt = '@'
   }
   sheet.getRow(1).font = { bold: true }
+  return workbook.xlsx.writeBuffer()
+}
+
+export async function exportExistingLearners(actor, query = {}) {
+  const organizationId = await resolveTargetOrgId(actor, typeof query.organizationId === 'string' ? query.organizationId : null)
+  const org = await mustOrg(organizationId)
+  const classId = typeof query.classId === 'string' && query.classId ? query.classId : null
+  const search = cleanText(query.search)
+  const kk = query.lang === 'kk'
+  const rows = await usersRepo.listLearners({ organizationId, classId, search }, { limit: 10000, offset: 0 })
+  if (!rows.length) fail('Список для выгрузки пуст')
+
+  const includeOrg = actor.role === 'super'
+  const orgLabel = kk && org.nameKk ? org.nameKk : org.name
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet(kk ? 'Тестіленушілер' : 'Тестируемые')
+  const columns = []
+  if (includeOrg) columns.push({ header: kk ? 'Ұйым' : 'Организация', width: 32 })
+  columns.push(
+    { header: kk ? 'Сынып' : 'Класс', width: 22 },
+    { header: kk ? 'Аты-жөні' : 'ФИО', width: 34 },
+    { header: 'Логин', width: 24 },
+  )
+  sheet.columns = columns
+
+  const loginCol = includeOrg ? 4 : 3
+  for (const item of rows) {
+    const values = []
+    if (includeOrg) values.push(safeExcelText(orgLabel))
+    values.push(
+      safeExcelText(classCaption(item)),
+      safeExcelText(item.display_name || item.login),
+      cleanText(item.login || ''),
+    )
+    const row = sheet.addRow(values)
+    row.getCell(loginCol).numFmt = '@'
+  }
+  styleSheet(sheet, { freezeHeader: true, autoFilter: true })
   return workbook.xlsx.writeBuffer()
 }
