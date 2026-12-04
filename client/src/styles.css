@@ -1179,7 +1179,6 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   position: fixed;
   inset: 0;
   background: rgba(4, 10, 20, 0.56);
-  backdrop-filter: blur(4px);
   display: flex;
   justify-content: flex-end;
   z-index: 60;

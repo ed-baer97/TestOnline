@@ -340,11 +340,11 @@ export function Learners({ isSuper = false }) {
 
   useEffect(() => {
     if (imported && activeDrawer === 'bulk') setActiveDrawer('')
-  }, [imported, activeDrawer])
+  }, [imported])
 
   useEffect(() => {
     if (notice && activeDrawer === 'create') setActiveDrawer('')
-  }, [notice, activeDrawer])
+  }, [notice])
 
   const orgLabel = selectedOrganization ? pick(lang, selectedOrganization.name, selectedOrganization.nameKk) : ''
   const lineCount = countNonEmptyLines(fioText)

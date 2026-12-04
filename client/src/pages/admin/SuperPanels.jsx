@@ -15,11 +15,11 @@ export function Regions() {
 
   useEffect(() => {
     if (notice && creating) setCreating(false)
-  }, [notice, creating])
+  }, [notice])
 
   useEffect(() => {
     if (notice && editingId) setEditingId('')
-  }, [notice, editingId])
+  }, [notice])
 
   const editingRegion = regions?.find((item) => item.id === editingId) || null
   const editingDraft = editingRegion ? (drafts[editingRegion.id] || { name: editingRegion.name, nameKk: editingRegion.nameKk || '' }) : null
@@ -155,7 +155,7 @@ export function RegionalStaff() {
 
   useEffect(() => {
     if (notice && creating) setCreating(false)
-  }, [notice, creating])
+  }, [notice])
 
   const regionById = useMemo(
     () => new Map(regions.map((region) => [region.id, pick(lang, region.name, region.nameKk)])),

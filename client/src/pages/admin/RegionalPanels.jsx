@@ -43,7 +43,7 @@ export function Organizations({ me }) {
 
   useEffect(() => {
     if (notice && drawer === 'create') setDrawer('')
-  }, [notice, drawer])
+  }, [notice])
 
   const canSeedMangystau = /манг[ыи]стау|маңғыстау/i.test(me?.regionName || '')
   const editingOrg = organizations?.find((item) => item.id === editing) || null
@@ -282,7 +282,7 @@ export function OrgStaff() {
 
   useEffect(() => {
     if (notice && creating) setCreating(false)
-  }, [notice, creating])
+  }, [notice])
 
   const orgById = useMemo(
     () => new Map(organizations.map((org) => [org.id, pick(lang, org.name, org.nameKk)])),
