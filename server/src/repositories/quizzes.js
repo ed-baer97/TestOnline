@@ -34,19 +34,25 @@ function quizSummary(row) {
     id: row.id,
     title: row.title,
     lang: quizLang(row.lang),
-    questionCount: JSON.parse(row.questions).length,
+    questionCount: row.question_count != null ? Number(row.question_count) : JSON.parse(row.questions || '[]').length,
     updatedAt: row.updated_at,
   }
 }
 
 export async function listQuizSummaries(userId) {
-  const rows = await db.all('SELECT id, title, lang, questions, updated_at FROM quizzes WHERE user_id = ? ORDER BY updated_at DESC', userId)
+  const rows = await db.all(
+    `SELECT id, title, lang, updated_at,
+            CASE WHEN questions LIKE '[%' THEN jsonb_array_length(questions::jsonb) ELSE 0 END AS question_count
+       FROM quizzes WHERE user_id = ? ORDER BY updated_at DESC`,
+    userId,
+  )
   return rows.map(quizSummary)
 }
 
 export async function listSuperQuizSummaries() {
   const rows = await db.all(
-    `SELECT q.id, q.title, q.lang, q.questions, q.updated_at
+    `SELECT q.id, q.title, q.lang, q.updated_at,
+            CASE WHEN q.questions LIKE '[%' THEN jsonb_array_length(q.questions::jsonb) ELSE 0 END AS question_count
      FROM quizzes q
      JOIN users u ON u.id = q.user_id
      WHERE u.role = 'super'

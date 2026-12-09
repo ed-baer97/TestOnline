@@ -20,21 +20,21 @@ function lessonTotals(nodes) {
 
 function orgLessonFold(lessonId, org, lessonOrg) {
   const stat = lessonOrg.get(lessonId)?.get(org.id)
-  const users = stat ? [...stat.users.values()].sort((a, b) => a.name.localeCompare(b.name, 'ru')) : []
-  const correct = users.reduce((sum, user) => sum + user.correct, 0)
-  const answered = users.reduce((sum, user) => sum + user.answered, 0)
+  const attempts = stat?.attempts || 0
+  const learners = stat?.learners || 0
+  const correct = stat?.correct || 0
+  const answered = stat?.answered || 0
   return {
     key: org.id,
     kind: 'organization',
     name: org.name,
     nameKk: org.nameKk,
-    attempts: stat?.attempts || 0,
-    learners: users.length,
+    attempts,
+    learners,
     correct,
     answered,
-    summary: [{ ru: org.name, kk: org.nameKk }, stat?.attempts || 0, users.length, correct],
+    summary: [{ ru: org.name, kk: org.nameKk }, attempts, learners, correct],
     empty: 'нет тестируемых',
-    people: users.map((user) => ({ id: user.id, name: user.name, attempts: user.attempts, correct: user.correct, answered: user.answered })),
   }
 }
 

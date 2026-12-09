@@ -14,11 +14,9 @@ export function Regions() {
   const [editingId, setEditingId] = useState('')
 
   useEffect(() => {
-    if (notice && creating) setCreating(false)
-  }, [notice])
-
-  useEffect(() => {
-    if (notice && editingId) setEditingId('')
+    if (!notice) return
+    setCreating(false)
+    setEditingId('')
   }, [notice])
 
   const editingRegion = regions?.find((item) => item.id === editingId) || null
@@ -148,13 +146,13 @@ export function Regions() {
 export function RegionalStaff() {
   const { lang, t } = useI18n()
   const [params, setParams] = useSearchParams()
-  const { admins, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin } = useRegionalStaff()
+  const { admins, requests, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest } = useRegionalStaff()
   const [creating, setCreating] = useState(false)
   const [editingAdmin, setEditingAdmin] = useState(null)
   const regionFilter = params.get('regionId') || ''
 
   useEffect(() => {
-    if (notice && creating) setCreating(false)
+    if (notice) setCreating(false)
   }, [notice])
 
   const regionById = useMemo(
@@ -183,6 +181,39 @@ export function RegionalStaff() {
         )}
       />
       <Notice error={error} notice={notice} />
+      {requests.length > 0 && (
+        <DataTable
+          caption="Заявки директоров"
+          rows={regionFilter ? requests.filter((item) => item.regionId === regionFilter) : requests}
+          search={(person) => `${person.displayName} ${person.login} ${person.email} ${person.organizationName}`}
+          columns={[
+            { key: 'displayName', label: 'Имя', render: (person) => <span className="cell-name">{person.displayName}</span> },
+            { key: 'login', label: 'Логин', render: (person) => <code>{person.login}</code> },
+            { key: 'email', label: 'Почта' },
+            {
+              key: 'regionName',
+              label: 'Регион',
+              value: (person) => pick(lang, person.regionName, person.regionNameKk),
+            },
+            {
+              key: 'organizationName',
+              label: 'Организация',
+              value: (person) => pick(lang, person.organizationName, person.organizationNameKk),
+            },
+            {
+              key: 'actions',
+              label: 'Действия',
+              sortable: false,
+              render: (person) => (
+                <div className="row-actions">
+                  <button className="primary small" type="button" onClick={() => approveRequest(person)}>{t('Одобрить')}</button>
+                  <button className="ghost small" type="button" onClick={() => rejectRequest(person)}>{t('Отклонить')}</button>
+                </div>
+              ),
+            },
+          ]}
+        />
+      )}
       {admins === null && !error && <p className="muted">{t('Загрузка…')}</p>}
       {admins && (
         <DataTable

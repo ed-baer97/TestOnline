@@ -20,6 +20,17 @@ export async function findLessonFile(id) {
   return db.get('SELECT lesson_id, mime FROM lesson_files WHERE id = ?', id)
 }
 
+export async function findLessonFileWithGroups(id) {
+  return db.get(
+    `SELECT f.lesson_id, f.mime,
+            l.grades_1_4, l.grades_5_9, l.grades_10_11, l.students
+       FROM lesson_files f
+       LEFT JOIN lessons l ON l.id = f.lesson_id
+      WHERE f.id = ?`,
+    id,
+  )
+}
+
 export async function findLessonFileOwner(id) {
   return db.get('SELECT lesson_id FROM lesson_files WHERE id = ?', id)
 }

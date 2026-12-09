@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react'
+import { api } from '../../api/index.js'
+import { dropStatsCache } from './platformStats.js'
+
+export function useMaterialList() {
+  const [lessons, setLessons] = useState(null)
+  const [sections, setSections] = useState([])
+  const [error, setError] = useState('')
+
+  function load() {
+    return Promise.all([api.lessons(), api.lessonSections()])
+      .then(([data, sectionsData]) => {
+        setLessons(data.lessons)
+        setSections(sectionsData.sections)
+      })
+      .catch((err) => setError(err.message))
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  async function createSection(body) {
+    await api.createLessonSection(body)
+    dropStatsCache()
+    await load()
+  }
+
+  async function saveSection(id, body) {
+    await api.updateLessonSection(id, body)
+    dropStatsCache()
+    await load()
+  }
+
+  async function removeSection(id) {
+    await api.deleteLessonSection(id)
+    dropStatsCache()
+    await load()
+  }
+
+  async function moveLesson(lessonId, sectionId) {
+    try {
+      await api.assignLessonSection(lessonId, sectionId)
+      dropStatsCache()
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function reorderLesson(lessonId, direction, neighborId) {
+    try {
+      await api.reorderLesson(lessonId, neighborId ? { direction, neighborId } : { direction })
+      dropStatsCache()
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  return { lessons, sections, error, createSection, saveSection, removeSection, moveLesson, reorderLesson }
+}
+
+export function useMaterialCatalog() {
+  const [lessons, setLessons] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let alive = true
+    api.lessons()
+      .then((data) => { if (alive) setLessons(data.lessons) })
+      .catch((err) => { if (alive) setError(err.message) })
+    return () => { alive = false }
+  }, [])
+
+  return { lessons, error }
+}

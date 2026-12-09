@@ -105,6 +105,8 @@ export function registerLessonRoutes(app) {
     res.json(await checkLesson(req.user, req.params.id, req.body?.answers, req.body?.lang))
   }))
   app.put('/api/admin/lessons/:id/video', guard, route(async (req, res) => {
+    req.setTimeout?.(10 * 60 * 1000)
+    res.setTimeout?.(10 * 60 * 1000)
     const length = Number(req.headers['content-length'])
     if (Number.isFinite(length) && length > MAX_VIDEO) {
       res.status(413).json({ error: 'Видео больше 250 МБ' })

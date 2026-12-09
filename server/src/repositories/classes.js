@@ -75,6 +75,10 @@ export async function findClass(id, organizationId) {
   return db.get('SELECT * FROM classes WHERE id = ? AND organization_id = ?', id, organizationId)
 }
 
+export async function findClassById(id) {
+  return db.get('SELECT * FROM classes WHERE id = ?', id)
+}
+
 export async function findClassId(id, organizationId) {
   return db.get('SELECT id FROM classes WHERE id = ? AND organization_id = ?', id, organizationId)
 }

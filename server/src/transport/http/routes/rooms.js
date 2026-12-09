@@ -1,3 +1,4 @@
+import { timingSafeStringEqual } from '../../../infrastructure/passwords.js'
 import { readSession } from '../../../infrastructure/session.js'
 import { sessionProfile } from '../../../services/accounts.js'
 import { privateAudience, quizForRoom } from '../../../services/admin/index.js'
@@ -40,6 +41,10 @@ async function lookupRoom(req, res) {
   return room
 }
 
+function readRoomToken(req) {
+  return String(req.get('x-room-token') || req.query.token || '')
+}
+
 // Комнатой управляют по hostToken и playerToken, а не по cookie: экран ведущего и телефоны входят без логина.
 // Исключение — приватный квиз для класса: вход тестируемого проверяется по cookie-сессии.
 export function registerRoomRoutes(app) {
@@ -61,7 +66,8 @@ export function registerRoomRoutes(app) {
   app.get('/api/rooms/:code/host', route(async (req, res) => {
     const room = await lookupRoom(req, res)
     if (!room) return
-    if (room.hostToken !== req.query.token) {
+    const token = readRoomToken(req)
+    if (!timingSafeStringEqual(room.hostToken, token)) {
       limitMiss(res, req.ip || 'unknown', 404, 'Комната не найдена')
       return
     }
@@ -71,7 +77,7 @@ export function registerRoomRoutes(app) {
   app.post('/api/rooms/:code/advance', route(async (req, res) => {
     const room = await lookupRoom(req, res)
     if (!room) return
-    if (room.hostToken !== req.body?.hostToken) {
+    if (!timingSafeStringEqual(room.hostToken, req.body?.hostToken)) {
       limitMiss(res, req.ip || 'unknown', 404, 'Комната не найдена')
       return
     }
@@ -103,7 +109,7 @@ export function registerRoomRoutes(app) {
   app.get('/api/rooms/:code/play', route(async (req, res) => {
     const room = await lookupRoom(req, res)
     if (!room) return
-    const player = playerByToken(room, req.query.token)
+    const player = playerByToken(room, readRoomToken(req))
     if (!player) {
       limitMiss(res, req.ip || 'unknown', 404, 'Вы не в комнате')
       return
@@ -125,7 +131,7 @@ export function registerRoomRoutes(app) {
       return
     }
     await remember(room)
-    publishRoom(room)
+    publishRoom(room, { kind: 'answer', actorPlayerId: player.id })
     res.json(result)
   }))
 

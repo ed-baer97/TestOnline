@@ -1,47 +1,96 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/index.js'
 import { homeFor } from '../lib/roles.js'
 import { dropResource } from './resource.js'
 
-// undefined — профиль ещё грузится, null — вход не выполнен.
-export function useSession() {
-  const [me, setMe] = useState(undefined)
+const SessionContext = createContext(null)
 
-  useEffect(() => {
-    let alive = true
-    api.me()
-      .then((data) => { if (alive) setMe(data.ok ? data : null) })
-      .catch(() => { if (alive) setMe(null) })
-    return () => { alive = false }
+export function SessionProvider({ children }) {
+  const [me, setMe] = useState(undefined)
+  const inflight = useRef(null)
+
+  const refresh = useCallback(() => {
+    if (!inflight.current) {
+      inflight.current = api.me()
+        .then((data) => {
+          const profile = data.ok ? data : null
+          setMe(profile)
+          return profile
+        })
+        .catch(() => {
+          setMe(null)
+          return null
+        })
+        .finally(() => {
+          inflight.current = null
+        })
+    }
+    return inflight.current
   }, [])
 
-  return me
+  const clear = useCallback(() => {
+    setMe(null)
+  }, [])
+
+  useEffect(() => {
+    refresh()
+  }, [refresh])
+
+  const value = useMemo(() => ({ me, refresh, clear }), [me, refresh, clear])
+  return createElement(SessionContext.Provider, { value }, children)
 }
 
-export async function signOut() {
+// undefined — профиль ещё грузится, null — вход не выполнен.
+export function useSession() {
+  const ctx = useContext(SessionContext)
+  const [fallbackMe, setFallbackMe] = useState(undefined)
+
+  useEffect(() => {
+    if (ctx) return undefined
+    let alive = true
+    api.me()
+      .then((data) => { if (alive) setFallbackMe(data.ok ? data : null) })
+      .catch(() => { if (alive) setFallbackMe(null) })
+    return () => { alive = false }
+  }, [ctx])
+
+  return ctx ? ctx.me : fallbackMe
+}
+
+export function useSessionActions() {
+  return useContext(SessionContext)
+}
+
+export async function signOut(sessionCtx) {
   try {
     await api.logout()
   } catch {
     // Выход в UI и очистка кеша должны срабатывать даже при сетевой ошибке.
   } finally {
     dropResource()
+    sessionCtx?.clear?.()
   }
 }
 
 // Если вход уже выполнен, страница входа сразу уводит на главную страницу роли.
 export function useLogin(navigate) {
+  const ctx = useContext(SessionContext)
   const [login, setLogin] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
   useEffect(() => {
+    if (ctx) {
+      if (ctx.me?.ok) navigate(homeFor(ctx.me.role), { replace: true })
+      return undefined
+    }
     let alive = true
     api.me().then((data) => {
       if (alive && data.ok) navigate(homeFor(data.role), { replace: true })
     }).catch(() => {})
     return () => { alive = false }
-  }, [navigate])
+  }, [ctx, ctx?.me, navigate])
 
   async function submit(event) {
     event.preventDefault()
@@ -50,6 +99,7 @@ export function useLogin(navigate) {
     try {
       const data = await api.login(login, password)
       dropResource()
+      await ctx?.refresh?.()
       navigate(homeFor(data.role))
     } catch (err) {
       setError(err.message)
@@ -62,6 +112,7 @@ export function useLogin(navigate) {
 }
 
 export function useRegister(navigate) {
+  const ctx = useContext(SessionContext)
   const [roles, setRoles] = useState([{ id: 'org', label: 'Директор школы' }])
   const [regions, setRegions] = useState([])
   const [allDistricts, setAllDistricts] = useState([])
@@ -81,10 +132,18 @@ export function useRegister(navigate) {
   const registeredRef = useRef(false)
 
   useEffect(() => {
+    if (ctx?.me?.ok && !registeredRef.current) {
+      navigate(homeFor(ctx.me.role), { replace: true })
+    }
+  }, [ctx?.me, navigate])
+
+  useEffect(() => {
     let alive = true
-    api.me().then((data) => {
-      if (alive && data.ok && !registeredRef.current) navigate(homeFor(data.role), { replace: true })
-    }).catch(() => {})
+    if (!ctx) {
+      api.me().then((data) => {
+        if (alive && data.ok && !registeredRef.current) navigate(homeFor(data.role), { replace: true })
+      }).catch(() => {})
+    }
     api.registerOptions().then((data) => {
       if (!alive) return
       const nextRoles = data.roles?.length ? data.roles : [{ id: 'org', label: 'Директор школы' }]
@@ -109,7 +168,7 @@ export function useRegister(navigate) {
       }
     })
     return () => { alive = false }
-  }, [navigate])
+  }, [ctx, navigate])
 
   const districts = allDistricts.filter((item) => item.regionId === regionId)
   const organizations = allOrganizations.filter((item) => (
@@ -149,7 +208,8 @@ export function useRegister(navigate) {
 
   function enterCabinet() {
     if (!created) return
-    navigate(homeFor(created.role), { replace: true })
+    if (created.pending) navigate('/login', { replace: true })
+    else navigate(homeFor(created.role), { replace: true })
   }
 
   return {

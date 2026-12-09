@@ -6,6 +6,7 @@ export const adminApi = {
     const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
     return request(`/api/admin/platform-stats${query}`)
   },
+  lessonOrgPeople: (lessonId, organizationId) => request(`/api/admin/platform-stats/people?lessonId=${encodeURIComponent(lessonId)}&organizationId=${encodeURIComponent(organizationId)}`),
   orgStats: (organizationId) => {
     const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''
     return request(`/api/admin/org-stats${query}`)
@@ -35,6 +36,12 @@ export const adminApi = {
   createOrgAdmin: (body) => request('/api/admin/org-admins', { method: 'POST', body: JSON.stringify(body) }),
   updateOrgAdmin: (id, body) => request(`/api/admin/org-admins/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteOrgAdmin: (id) => request(`/api/admin/org-admins/${id}`, { method: 'DELETE' }),
+  orgRequests: (regionId) => {
+    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
+    return request(`/api/admin/org-requests${query}`)
+  },
+  approveOrgRequest: (id) => request(`/api/admin/org-requests/${id}/approve`, { method: 'POST' }),
+  rejectOrgRequest: (id) => request(`/api/admin/org-requests/${id}`, { method: 'DELETE' }),
   structure: (organizationId) => {
     const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''
     return request(`/api/admin/structure${query}`)

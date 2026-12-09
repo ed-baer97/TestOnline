@@ -8,7 +8,7 @@ import { usePlatformStats } from '../../state/admin/platformStats.js'
 import { formatNumber } from '../../lib/format.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 import { OrgStatsView } from './OrgStats.jsx'
-import { MistakeTable, PeopleTable, StatsHeader, nameColumn, rateColumn } from './statsParts.jsx'
+import { LazyLessonPeople, MistakeTable, PeopleTable, StatsHeader, nameColumn, rateColumn } from './statsParts.jsx'
 
 const REGION_PARTS = ['districts', 'organizations', 'lessons', 'quizzes']
 
@@ -252,7 +252,7 @@ function OrganizationStats({ stats, base }) {
 }
 
 // Районы → организации → участники для одного урока или квиза.
-function PlacesTable({ places, kind, hasDistricts }) {
+function PlacesTable({ places, kind, hasDistricts, lessonId = '' }) {
   const { lang } = useI18n()
   const countColumns = kind === 'quiz'
     ? [{ key: 'runs', label: 'Запусков', num: true }, { key: 'participants', label: 'Участников', num: true }]
@@ -267,7 +267,11 @@ function PlacesTable({ places, kind, hasDistricts }) {
       defaultSort={{ key: kind === 'quiz' ? 'participants' : 'attempts', dir: 'desc' }}
       search={orgs.length > 10 ? (row) => `${row.name} ${row.nameKk}` : undefined}
       pageSize={30}
-      expand={(row) => <PeopleTable people={row.people} kind={kind} />}
+      expand={(row) => (
+        kind === 'lesson' && !row.people && lessonId
+          ? <LazyLessonPeople lessonId={lessonId} organizationId={row.key} />
+          : <PeopleTable people={row.people} kind={kind} />
+      )}
       empty="Нет организаций"
     />
   )
@@ -337,7 +341,7 @@ function LessonStats({ stats }) {
         exportName="lessons"
         expand={(row) => {
           const node = lessonNodeOf(stats, row.id)
-          return node ? <PlacesTable places={node.groups} kind="lesson" hasDistricts={hasDistricts} /> : <p className="muted">{t('Нет попыток')}</p>
+          return node ? <PlacesTable places={node.groups} kind="lesson" hasDistricts={hasDistricts} lessonId={row.id} /> : <p className="muted">{t('Нет попыток')}</p>
         }}
         empty="Нет уроков"
       />

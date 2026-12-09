@@ -3,7 +3,7 @@ import cookieParser from 'cookie-parser'
 import express from 'express'
 import { Server } from 'socket.io'
 import { config } from './infrastructure/config.js'
-import { bootstrap, jsonBody, securityHeaders, socketBridge } from './transport/http/middleware.js'
+import { bootstrap, csrfProtection, jsonBody, securityHeaders, socketBridge } from './transport/http/middleware.js'
 import { registerAdminRoutes } from './transport/http/routes/admin.js'
 import { registerAuthRoutes } from './transport/http/routes/auth.js'
 import { registerExportRoutes } from './transport/http/routes/export.js'
@@ -19,7 +19,7 @@ export function createApp() {
   const app = express()
   app.disable('x-powered-by')
   const httpServer = createServer(app)
-  httpServer.requestTimeout = 10 * 60 * 1000
+  httpServer.requestTimeout = 60 * 1000
   const io = new Server(httpServer, {
     pingInterval: 10000,
     pingTimeout: 20000,
@@ -30,6 +30,7 @@ export function createApp() {
   if (config.trustProxy) app.set('trust proxy', 1)
 
   app.use(securityHeaders())
+  app.use(csrfProtection())
   app.use(socketBridge(io))
   app.use(cookieParser())
   app.use(jsonBody())

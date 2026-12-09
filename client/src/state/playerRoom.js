@@ -1,12 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { io } from 'socket.io-client'
 import { api } from '../api/index.js'
 import { newId } from '../lib/ids.js'
 import { forgetPlayerToken, readPlayerToken, savePlayerToken } from './roomTokens.js'
+import { useSession } from './session.js'
+
+const FALLBACK_POLL_MS = 1500
+const SOCKET_GRACE_MS = 1500
 
 // Телефон игрока: вход по имени и подключение к комнате по Socket.io.
-// Токен живёт в sessionStorage, поэтому перезагрузка страницы возвращает игрока в ту же комнату.
+// При обрыве WebSocket автоматически переходит на резервный REST-опрос до восстановления сокета.
 export function usePlayerRoom(code) {
+  const session = useSession()
+  const me = useMemo(() => (session === undefined ? undefined : (session || { ok: false })), [session])
   const [info, setInfo] = useState(null)
   const [missing, setMissing] = useState(false)
   const [name, setName] = useState('')
@@ -14,17 +20,10 @@ export function usePlayerRoom(code) {
   const [state, setState] = useState(null)
   const [online, setOnline] = useState(true)
   const [identity, setIdentity] = useState(() => readPlayerToken(code) || '')
-  const [me, setMe] = useState(undefined)
   const autoJoin = useRef(false)
   const socketRef = useRef(null)
   const nameRef = useRef(name)
   nameRef.current = name
-
-  useEffect(() => {
-    let alive = true
-    api.me().then((data) => { if (alive) setMe(data) }).catch(() => { if (alive) setMe({ ok: false }) })
-    return () => { alive = false }
-  }, [])
 
   useEffect(() => {
     let alive = true
@@ -57,40 +56,122 @@ export function usePlayerRoom(code) {
     const socket = io({ withCredentials: true })
     socketRef.current = socket
     let stopped = false
+    let socketJoined = false
+    let restJoined = false
+    let fallbackTimer = null
+    let graceTimer = null
+
+    const stopFallback = () => {
+      if (graceTimer) {
+        clearTimeout(graceTimer)
+        graceTimer = null
+      }
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer)
+        fallbackTimer = null
+      }
+    }
+
+    const pollRest = async () => {
+      if (stopped || socketJoined) return
+      try {
+        let next
+        if (!restJoined) {
+          try {
+            next = await api.playRoom(code, identity)
+            restJoined = true
+          } catch (playErr) {
+            if (playErr.message === 'Вы не в комнате') {
+              next = await api.joinRoom(code, { name: nameRef.current, playerToken: identity })
+              restJoined = true
+            } else {
+              throw playErr
+            }
+          }
+        } else {
+          next = await api.playRoom(code, identity)
+        }
+        if (stopped || socketJoined) return
+        setState(next)
+        setOnline(true)
+        setError('')
+        if (next?.status === 'podium') return
+      } catch (err) {
+        if (stopped || socketJoined) return
+        if (err.message === 'Комната не найдена' || err.message === 'Вы не в комнате' || err.message === 'Игра уже началась' || err.message === 'Комната заполнена' || err.message === 'Такое имя уже занято' || err.message === 'Имя от 2 до 20 символов' || err.message === 'Этот квиз только для выбранного класса. Войдите под своим логином.') {
+          forgetPlayerToken(code)
+          setIdentity('')
+          setError(err.message)
+          return
+        }
+        setOnline(false)
+      }
+      if (!stopped && !socketJoined) {
+        fallbackTimer = setTimeout(pollRest, FALLBACK_POLL_MS)
+      }
+    }
+
+    const startFallback = () => {
+      if (stopped || socketJoined || fallbackTimer) return
+      fallbackTimer = setTimeout(pollRest, 0)
+    }
+
+    graceTimer = setTimeout(() => {
+      graceTimer = null
+      if (!stopped && !socketJoined) startFallback()
+    }, SOCKET_GRACE_MS)
 
     const join = () => {
       socket.timeout(8000).emit('player:join', { code, name: nameRef.current, playerToken: identity }, (err, res) => {
         if (stopped) return
         if (err) {
+          socketJoined = false
           setOnline(false)
+          startFallback()
           return
         }
         if (res?.error) {
+          socketJoined = false
+          stopFallback()
           forgetPlayerToken(code)
           setIdentity('')
           setError(res.error)
           return
         }
+        socketJoined = true
+        restJoined = true
+        stopFallback()
         setOnline(true)
         setError('')
       })
     }
 
     socket.on('connect', () => {
-      setOnline(true)
       join()
     })
+    socket.on('connect_error', () => {
+      if (stopped) return
+      socketJoined = false
+      startFallback()
+    })
     socket.on('disconnect', () => {
-      if (!stopped) setOnline(false)
+      if (stopped) return
+      socketJoined = false
+      setOnline(false)
+      startFallback()
     })
     socket.on('sync', (next) => {
       if (stopped) return
+      socketJoined = true
+      restJoined = true
+      stopFallback()
       setState(next)
       setOnline(true)
     })
 
     return () => {
       stopped = true
+      stopFallback()
       socket.disconnect()
       if (socketRef.current === socket) socketRef.current = null
     }
@@ -114,8 +195,11 @@ export function usePlayerRoom(code) {
     if (socket?.connected) {
       return new Promise((resolve, reject) => {
         socket.timeout(4000).emit('player:answer', { optionIndex }, (err, res) => {
-          if (err) reject(new Error('Связь пропала, подключаемся снова…'))
-          else resolve(res)
+          if (err) {
+            api.answerRoom(code, identity, optionIndex).then(resolve, reject)
+          } else {
+            resolve(res)
+          }
         })
       })
     }

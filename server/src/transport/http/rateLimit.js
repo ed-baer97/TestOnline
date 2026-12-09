@@ -1,9 +1,18 @@
-export function createRateLimiter({ windowMs, max, maxKeys = 5000 }) {
+export function createRateLimiter({ windowMs, max, maxKeys = 50_000 }) {
   const entries = new Map()
 
   function prune(now) {
     for (const [key, entry] of entries) {
       if (now - entry.start > windowMs) entries.delete(key)
+    }
+    if (entries.size < maxKeys) return
+    // Сначала вытесняем незаблокированные ключи (спрей несуществующих логинов),
+    // чтобы злоумышленник не мог сбросить активные блокировки перебора.
+    for (const [key, entry] of entries) {
+      if (entry.count < max) {
+        entries.delete(key)
+        if (entries.size < maxKeys) return
+      }
     }
     while (entries.size >= maxKeys) {
       const oldest = entries.keys().next().value

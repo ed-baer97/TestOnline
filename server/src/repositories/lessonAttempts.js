@@ -17,15 +17,16 @@ export async function listAttempts(lessonId, userId) {
   )
 }
 
-export async function insertAttempt({ id, lessonId, userId, score, total, finishedAt, answers, lang = 'ru' }) {
+export async function insertAttempt({ id, lessonId, userId, score, total, answeredCount = total, finishedAt, answers, lang = 'ru' }) {
   await db.run(
-    `INSERT INTO lesson_attempts (id, lesson_id, user_id, score, total, finished_at, answers, lang)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO lesson_attempts (id, lesson_id, user_id, score, total, answered_count, finished_at, answers, lang)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     lessonId,
     userId,
     score,
     total,
+    answeredCount,
     finishedAt,
     JSON.stringify(answers),
     lang,

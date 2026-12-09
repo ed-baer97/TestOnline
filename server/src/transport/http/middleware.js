@@ -10,8 +10,51 @@ export function securityHeaders() {
     res.setHeader('X-Frame-Options', 'DENY')
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'",
+    )
     if (config.cookieSecure) {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+    }
+    next()
+  }
+}
+
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function isLoopbackHost(hostname) {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1'
+}
+
+export function csrfProtection() {
+  return (req, res, next) => {
+    if (!MUTATING_METHODS.has(req.method)) return next()
+    const fetchSite = String(req.get('sec-fetch-site') || '').trim().toLowerCase()
+    if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
+      res.status(403).json({ error: 'Недопустимый источник запроса' })
+      return
+    }
+    const origin = req.get('origin')
+    if (origin && !fetchSite) {
+      let originUrl
+      try {
+        originUrl = new URL(origin)
+      } catch {
+        res.status(403).json({ error: 'Недопустимый источник запроса' })
+        return
+      }
+      const host = String(req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim()
+      if (host && originUrl.host !== host) {
+        const reqHostname = host.split(':')[0]
+        const devLoopback = process.env.NODE_ENV !== 'production'
+          && isLoopbackHost(originUrl.hostname)
+          && isLoopbackHost(reqHostname)
+        if (!devLoopback) {
+          res.status(403).json({ error: 'Недопустимый источник запроса' })
+          return
+        }
+      }
     }
     next()
   }
@@ -99,6 +142,8 @@ export const requireHost = guardRole(['host'])
 
 // Квизы платформы создаёт администратор платформы. Ведущий по-прежнему ведёт свои.
 export const requireQuizAuthor = guardRole(['host', 'super'])
+
+export const requireStaffOrHost = guardRole(['super', 'regional', 'org', 'host'])
 
 export function route(handler) {
   return (req, res) => {

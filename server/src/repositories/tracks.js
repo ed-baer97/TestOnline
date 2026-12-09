@@ -10,7 +10,11 @@ export async function countTracks(organizationId) {
 }
 
 export async function findTrack(id, organizationId) {
-  return db.get('SELECT id FROM tracks WHERE id = ? AND organization_id = ?', id, organizationId)
+  return db.get('SELECT id, organization_id FROM tracks WHERE id = ? AND organization_id = ?', id, organizationId)
+}
+
+export async function findTrackById(id) {
+  return db.get('SELECT id, organization_id FROM tracks WHERE id = ?', id)
 }
 
 export async function insertTrack({ id, organizationId, name, createdAt }) {

@@ -1,20 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export function useCountdown(endsAt, serverNow) {
-  const [leftMs, setLeftMs] = useState(null)
+  const [seconds, setSeconds] = useState(null)
+  const offsetRef = useRef(0)
+
+  useEffect(() => {
+    offsetRef.current = (serverNow || Date.now()) - Date.now()
+  }, [serverNow])
 
   useEffect(() => {
     if (!endsAt) {
-      setLeftMs(null)
+      setSeconds(null)
       return undefined
     }
-    const offset = (serverNow || Date.now()) - Date.now()
-    const tick = () => setLeftMs(Math.max(0, endsAt - (Date.now() + offset)))
+    const tick = () => {
+      const next = Math.ceil(Math.max(0, endsAt - (Date.now() + offsetRef.current)) / 1000)
+      setSeconds((current) => (current === next ? current : next))
+    }
     tick()
-    const id = setInterval(tick, 100)
+    const id = setInterval(tick, 200)
     return () => clearInterval(id)
-  }, [endsAt, serverNow])
+  }, [endsAt])
 
-  if (leftMs == null) return null
-  return Math.ceil(leftMs / 1000)
+  return seconds
 }

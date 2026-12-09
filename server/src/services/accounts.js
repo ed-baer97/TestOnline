@@ -4,7 +4,8 @@ import { fail } from '../domain/errors.js'
 import { classCaption } from '../domain/structure.js'
 import { cleanLabel, cleanText } from '../domain/text.js'
 import { config } from '../infrastructure/config.js'
-import { hashPassword, verifyPassword } from '../infrastructure/passwords.js'
+import { createTtlCache } from '../infrastructure/lruCache.js'
+import { hashPassword, verifyDummyPassword, verifyPassword } from '../infrastructure/passwords.js'
 import { sessionMatchesPassword } from '../infrastructure/session.js'
 import * as districtsRepo from '../repositories/districts.js'
 import * as organizationsRepo from '../repositories/organizations.js'
@@ -34,9 +35,24 @@ export async function registerUser({ login, password }) {
   return { id, login }
 }
 
+const userProfileCache = createTtlCache({ max: 10_000, ttlMs: 15_000 })
+
+export function invalidateUserCache(userId) {
+  if (userId) userProfileCache.delete(userId)
+}
+
+export function clearUserCache() {
+  userProfileCache.clear()
+}
+
 export async function authenticate(login, password) {
   const row = await usersRepo.findCredentials(String(login || '').trim())
-  if (!row || !(await verifyPassword(password, row.password_hash))) return null
+  if (!row) {
+    await verifyDummyPassword(password)
+    return null
+  }
+  if (!(await verifyPassword(password, row.password_hash))) return null
+  if (row.status === 'pending') return { pending: true, id: row.id, login: row.login }
   return { id: row.id, login: row.login, role: row.role || 'host', passwordHash: row.password_hash }
 }
 
@@ -66,8 +82,12 @@ export async function profile(id) {
 
 export async function sessionProfile(session) {
   if (!session?.userId) return null
-  const row = await usersRepo.findProfileRow(session.userId)
-  if (!row || !sessionMatchesPassword(session, row.password_hash)) return null
+  let row = userProfileCache.get(session.userId)
+  if (!row) {
+    row = await usersRepo.findProfileRow(session.userId)
+    if (row) userProfileCache.set(session.userId, row)
+  }
+  if (!row || row.status === 'pending' || !sessionMatchesPassword(session, row.password_hash)) return null
   return presentProfile(row)
 }
 
@@ -121,6 +141,7 @@ export async function changePassword(id, password) {
   const next = readPassword(password)
   if (!next) return
   await usersRepo.updatePasswordHash(id, await hashPassword(next))
+  invalidateUserCache(id)
 }
 
 export async function registrationOptions() {
@@ -203,8 +224,9 @@ export async function registerAccount(input) {
           organizationId: org.id,
           classId: null,
           email,
+          status: 'pending',
         })
-        return { user: await profile(id), passwordHash }
+        return { user: await profile(id), pending: true }
       } catch (error) {
         if (usersRepo.isEmailTaken(error)) fail('Эта почта уже зарегистрирована', 409)
         throw error

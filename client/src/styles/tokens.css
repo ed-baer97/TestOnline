@@ -1,0 +1,62 @@
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #071422;
+  --bg-2: #0e2438;
+  --ink: #eaf6ff;
+  --muted: #9bb4c9;
+  --line: rgba(90, 220, 255, 0.28);
+  --card: rgba(14, 36, 60, 0.62);
+  --card-solid: rgba(10, 28, 48, 0.9);
+  --field: rgba(6, 20, 36, 0.72);
+  --grid: rgba(90, 220, 255, 0.08);
+  --glow-a: rgba(58, 215, 240, 0.22);
+  --glow-b: rgba(27, 108, 255, 0.28);
+  --wash: linear-gradient(180deg, #071422, #0a1c30);
+  --panel-shadow: 0 16px 40px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(120, 220, 255, 0.16);
+  --phone: #06101c;
+  --outline: #eaf6ff;
+  --error: #ff8b98;
+  --ok: #7dffa8;
+  --row: rgba(14, 36, 60, 0.72);
+  --red: #ff3b4e;
+  --blue: #1b6cff;
+  --yellow: #ffd23f;
+  --green: #22c55e;
+  --cyan: #3ad7f0;
+  --accent: #3d8bff;
+  --accent-text: #7ec0ff;
+  --on-accent: #ffffff;
+  font-family: Manrope, "Segoe UI", sans-serif;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f8fc;
+  --bg-2: #ffffff;
+  --ink: #102033;
+  --muted: #5c738c;
+  --line: rgba(27, 108, 255, 0.28);
+  --card: rgba(255, 255, 255, 0.72);
+  --card-solid: rgba(255, 255, 255, 0.9);
+  --field: rgba(255, 255, 255, 0.92);
+  --grid: rgba(27, 108, 255, 0.08);
+  --glow-a: rgba(58, 215, 240, 0.35);
+  --glow-b: rgba(27, 108, 255, 0.18);
+  --wash: linear-gradient(180deg, #ffffff 0%, #e7f3fb 100%);
+  --panel-shadow: 0 16px 40px rgba(27, 108, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --phone: #f7fbff;
+  --outline: #102033;
+  --error: #d01228;
+  --ok: #128a3e;
+  --row: rgba(255, 255, 255, 0.78);
+  --red: #ff3b4e;
+  --blue: #1b6cff;
+  --yellow: #ffd23f;
+  --green: #16a34a;
+  --cyan: #14c4e0;
+  --accent: #1b6cff;
+  --accent-text: #1554cc;
+  --on-accent: #ffffff;
+}
+

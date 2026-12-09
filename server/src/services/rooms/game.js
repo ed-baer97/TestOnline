@@ -174,7 +174,9 @@ export function closeQuestion(room) {
   room.status = 'reveal'
   room.endsAt = null
   for (const player of room.players.values()) {
-    if (!player.answered) {
+    if (player.answered) {
+      player.score += player.lastPoints || 0
+    } else {
       player.lastPoints = 0
       player.lastCorrect = false
       player.answerIndex = null
@@ -211,9 +213,8 @@ export function submitAnswer(room, playerId, optionIndex) {
   player.answerIndex = index
   player.lastCorrect = correct
   player.lastPoints = points
-  player.score += points
   rememberAnswer(room, player)
-  return { ok: true, points }
+  return { ok: true }
 }
 
 export function markOffline(room, playerId, socketId) {

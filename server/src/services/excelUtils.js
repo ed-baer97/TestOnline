@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs'
 import { fail } from '../domain/errors.js'
 import { cleanText } from '../domain/text.js'
+import { inspectZipBuffer } from '../domain/zipGuard.js'
 
 export function cellText(value) {
   if (value == null) return ''
@@ -23,6 +24,11 @@ export function safeExcelText(value) {
 
 export async function loadFirstSheet(buffer, { emptyMessage = 'Файл пустой' } = {}) {
   if (!Buffer.isBuffer(buffer) || !buffer.length) fail(emptyMessage)
+  await inspectZipBuffer(buffer, {
+    maxEntries: 1000,
+    maxUncompressedBytes: 50 * 1024 * 1024,
+    invalidMessage: 'Не удалось прочитать файл. Нужен Excel .xlsx',
+  })
   const workbook = new ExcelJS.Workbook()
   try {
     await workbook.xlsx.load(buffer)

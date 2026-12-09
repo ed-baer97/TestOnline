@@ -16,6 +16,9 @@ export function normalizeQuiz(input) {
   if (title.length < 2) {
     fail('Название короче 2 символов')
   }
+  if (title.length > 200) {
+    fail('Название длиннее 200 символов')
+  }
   if (!Array.isArray(input?.questions) || input.questions.length < 1 || input.questions.length > 50) {
     fail('Нужен хотя бы один вопрос, максимум 50')
   }

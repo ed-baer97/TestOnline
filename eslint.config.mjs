@@ -23,11 +23,12 @@ export default [
     languageOptions: { globals: globals.node },
   },
   {
-    files: ['client/src/**/*.{js,jsx}'],
+    files: ['client/src/**/*.{js,jsx}', 'client/public/**/*.js'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { globals: globals.browser },
     rules: {
       'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
     },
   },
 ]

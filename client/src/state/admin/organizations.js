@@ -149,15 +149,17 @@ export function useOrganizations() {
 
 export function useOrgStaff() {
   const [admins, setAdmins] = useState(null)
+  const [requests, setRequests] = useState([])
   const [organizations, setOrganizations] = useState([])
   const [form, setForm] = useState({ displayName: '', login: '', password: '', organizationId: '' })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   function load() {
-    return Promise.all([api.orgAdmins(), api.organizations()]).then(([people, orgs]) => {
+    return Promise.all([api.orgAdmins(), api.organizations(), api.orgRequests()]).then(([people, orgs, reqs]) => {
       setAdmins(people.admins)
       setOrganizations(orgs.organizations)
+      setRequests(reqs.requests || [])
       setForm((current) => ({
         ...current,
         organizationId: current.organizationId || orgs.organizations[0]?.id || '',
@@ -203,5 +205,30 @@ export function useOrgStaff() {
     return api.updateOrgAdmin(id, body)
   }
 
-  return { admins, organizations, form, error, setError, notice, load, patch, create, remove, saveAdmin }
+  async function approveRequest(person) {
+    setError('')
+    setNotice('')
+    try {
+      await api.approveOrgRequest(person.id)
+      dropStatsCache()
+      setNotice('Заявка одобрена')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function rejectRequest(person) {
+    setError('')
+    setNotice('')
+    try {
+      await api.rejectOrgRequest(person.id)
+      setNotice('Заявка отклонена')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  return { admins, requests, organizations, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest }
 }

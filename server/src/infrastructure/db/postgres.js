@@ -186,7 +186,31 @@ const SCHEMA = [
   'ALTER TABLE lessons ALTER COLUMN sort_order SET DEFAULT 0',
   'ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT',
   'CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower ON users (lower(email)) WHERE email IS NOT NULL',
+  "ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active'",
+  'CREATE INDEX IF NOT EXISTS users_role_status ON users (role, status)',
+  'CREATE INDEX IF NOT EXISTS users_login_lower_pattern ON users (lower(login) text_pattern_ops)',
+  'CREATE INDEX IF NOT EXISTS organizations_district ON organizations (district_id)',
+  'CREATE INDEX IF NOT EXISTS quizzes_user_updated ON quizzes (user_id, updated_at DESC)',
+  'CREATE INDEX IF NOT EXISTS results_user_finished ON results (user_id, finished_at DESC)',
+  'CREATE INDEX IF NOT EXISTS results_quiz ON results (quiz_id)',
+  'CREATE INDEX IF NOT EXISTS results_org_access ON results (organization_id, access)',
+  'ALTER TABLE live_rooms ADD COLUMN IF NOT EXISTS class_id TEXT',
+  'ALTER TABLE live_rooms ADD COLUMN IF NOT EXISTS status TEXT',
+  'CREATE INDEX IF NOT EXISTS live_rooms_class_active ON live_rooms (class_id) WHERE class_id IS NOT NULL',
+  'ALTER TABLE lesson_attempts ADD COLUMN IF NOT EXISTS answered_count INTEGER',
+  `UPDATE lesson_attempts
+     SET answered_count = CASE
+       WHEN answers IS NOT NULL AND answers LIKE '[%' THEN (
+         SELECT COUNT(*)::int
+           FROM jsonb_array_elements(answers::jsonb) AS elem
+          WHERE (elem->>'chosen') ~ '^[0-9]+$' AND (elem->>'chosen')::int >= 0
+       )
+       ELSE total
+     END
+   WHERE answered_count IS NULL`,
 ]
+
+const SCHEMA_LOCK_KEY = 748291045
 
 function toPg(sql) {
   let index = 0
@@ -212,7 +236,17 @@ export async function openPostgres(postgresUrl) {
   pool.on('error', (error) => {
     console.error('Postgres pool error', error)
   })
-  for (const statement of SCHEMA) await pool.query(statement)
+  const migrationClient = await pool.connect()
+  try {
+    await migrationClient.query('SELECT pg_advisory_lock($1)', [SCHEMA_LOCK_KEY])
+    try {
+      for (const statement of SCHEMA) await migrationClient.query(statement)
+    } finally {
+      await migrationClient.query('SELECT pg_advisory_unlock($1)', [SCHEMA_LOCK_KEY]).catch(() => {})
+    }
+  } finally {
+    migrationClient.release()
+  }
   return {
     ...wrapQueryable(pool),
     tx: async (fn) => {

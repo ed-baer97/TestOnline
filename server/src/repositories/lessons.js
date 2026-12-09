@@ -43,21 +43,30 @@ export async function fillSeedLessonKazakh(id, { titleKk, slidesKk, questionsKk 
   )
 }
 
+const LESSON_SUMMARY_SELECT = `
+  id, title, title_kk, seed_key, grades_1_4, grades_5_9, grades_10_11, students,
+  format, video_mime, video_name, video_mime_kk, video_name_kk, sort_order, created_at, updated_at,
+  CASE WHEN slides LIKE '[%' THEN jsonb_array_length(slides::jsonb) ELSE 0 END AS slide_count,
+  CASE WHEN slides_kk LIKE '[%' THEN jsonb_array_length(slides_kk::jsonb) ELSE 0 END AS slide_count_kk,
+  CASE WHEN questions LIKE '[%' THEN jsonb_array_length(questions::jsonb) ELSE 0 END AS question_count,
+  CASE WHEN questions_kk LIKE '[%' THEN jsonb_array_length(questions_kk::jsonb) ELSE 0 END AS question_count_kk
+`
+
 export async function listAllLessons() {
-  return db.all('SELECT * FROM lessons ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC')
+  return db.all(`SELECT ${LESSON_SUMMARY_SELECT} FROM lessons ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`)
 }
 
 // band подставляется в SQL как имя колонки, поэтому допускаются только ключи групп.
 export async function listLessonsForBand(band) {
   if (!GROUP_KEYS.includes(band)) throw new Error(`Неизвестная группа: ${band}`)
-  return db.all(`SELECT * FROM lessons WHERE ${band} = 1 ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`)
+  return db.all(`SELECT ${LESSON_SUMMARY_SELECT} FROM lessons WHERE ${band} = 1 ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`)
 }
 
 export async function listLessonsForBands(bands) {
   const valid = bands.filter((band) => GROUP_KEYS.includes(band))
   if (valid.length === 0) return []
   return db.all(
-    `SELECT * FROM lessons WHERE (${valid.map((band) => `${band} = 1`).join(' OR ')}) ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
+    `SELECT ${LESSON_SUMMARY_SELECT} FROM lessons WHERE (${valid.map((band) => `${band} = 1`).join(' OR ')}) ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
   )
 }
 

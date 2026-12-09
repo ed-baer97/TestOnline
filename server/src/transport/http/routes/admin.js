@@ -1,5 +1,6 @@
 import express from 'express'
 import {
+  approveOrgAdminRequest,
   createClass,
   createDistrict,
   createLearner,
@@ -24,15 +25,18 @@ import {
   launchTargets,
   learnerTargets,
   learnersTemplate,
+  lessonOrgPeople,
   listDistricts,
   listLaunchQuizzes,
   listLearners,
   listOrgAdmins,
+  listOrgRequests,
   listOrganizations,
   listRegionalAdmins,
   listRegions,
   orgStats,
   platformStats,
+  rejectOrgAdminRequest,
   seedRegionCatalog,
   structure,
   updateClass,
@@ -53,6 +57,11 @@ export function registerAdminRoutes(app) {
   app.get('/api/admin/platform-stats', guard, route(async (req, res) => {
     const requested = typeof req.query.regionId === 'string' ? req.query.regionId : null
     res.json(await platformStats(req.user, requested || null))
+  }))
+  app.get('/api/admin/platform-stats/people', guard, route(async (req, res) => {
+    const lessonId = typeof req.query.lessonId === 'string' ? req.query.lessonId : ''
+    const organizationId = typeof req.query.organizationId === 'string' ? req.query.organizationId : ''
+    res.json({ people: await lessonOrgPeople(req.user, lessonId, organizationId) })
   }))
   app.get('/api/admin/org-stats', guard, route(async (req, res) => {
     const requested = typeof req.query.organizationId === 'string' ? req.query.organizationId : null
@@ -128,6 +137,17 @@ export function registerAdminRoutes(app) {
   }))
   app.delete('/api/admin/org-admins/:id', guard, route(async (req, res) => {
     await deleteOrgAdmin(req.user, req.params.id)
+    res.json({ ok: true })
+  }))
+  app.get('/api/admin/org-requests', guard, route(async (req, res) => {
+    const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
+    res.json({ requests: await listOrgRequests(req.user, regionId || null) })
+  }))
+  app.post('/api/admin/org-requests/:id/approve', guard, route(async (req, res) => {
+    res.json(await approveOrgAdminRequest(req.user, req.params.id))
+  }))
+  app.delete('/api/admin/org-requests/:id', guard, route(async (req, res) => {
+    await rejectOrgAdminRequest(req.user, req.params.id)
     res.json({ ok: true })
   }))
   app.get('/api/admin/structure', guard, route(async (req, res) => {

@@ -198,4 +198,14 @@ test('двуязычные регионы, районы, каталог Манг
   const superOrgStats = await su(`/api/admin/org-stats?organizationId=${otherOrgId}`)
   assert.equal(superOrgStats.status, 200)
   assert.equal(superOrgStats.body.title, 'Школа имени Абая')
+
+  const lessonsRes = await su('/api/lessons')
+  const firstLessonId = lessonsRes.body.lessons[0]?.id
+  if (firstLessonId) {
+    const peopleRes = await su(`/api/admin/platform-stats/people?lessonId=${firstLessonId}&organizationId=${otherOrgId}`)
+    assert.equal(peopleRes.status, 200)
+    assert.ok(Array.isArray(peopleRes.body.people))
+    const deniedPeople = await regMang(`/api/admin/platform-stats/people?lessonId=${firstLessonId}&organizationId=${otherOrgId}`)
+    assert.equal(deniedPeople.status, 404)
+  }
 })

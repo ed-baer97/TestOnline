@@ -32,6 +32,14 @@ test('служебные адреса, защитные заголовки и н
   assert.equal(health.headers.get('x-frame-options'), 'DENY')
   assert.equal(health.headers.get('referrer-policy'), 'strict-origin-when-cross-origin')
   assert.equal(health.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()')
+  assert.match(health.headers.get('content-security-policy'), /default-src 'self'/)
+
+  const csrfBlocked = await call(base, '/api/login', {
+    method: 'POST',
+    headers: { 'Sec-Fetch-Site': 'cross-site' },
+    json: { login: 'root', password: 'wrong' },
+  })
+  assert.equal(csrfBlocked.status, 403)
 
   const anonNetwork = await call(base, '/api/network')
   assert.equal(anonNetwork.status, 401)
@@ -377,12 +385,34 @@ test('регистрация директора школы: варианты, а
   })
   assert.equal(first.status, 201)
   assert.equal(first.body.ok, true)
+  assert.equal(first.body.pending, true)
   assert.equal(first.body.role, 'org')
   assert.equal(first.body.login, 'arman.serikov')
   assert.equal(first.body.email, 'arman@school.kz')
   assert.equal(first.body.displayName, 'Арман Сериков')
+  assert.equal(first.headers.get('set-cookie'), null)
 
-  const cookie = first.headers.get('set-cookie').split(';')[0]
+  const pendingLogin = await call(base, '/api/login', {
+    method: 'POST',
+    json: { login: 'arman.serikov', password: 'secret1' },
+  })
+  assert.equal(pendingLogin.status, 403)
+  assert.equal(pendingLogin.body.error, 'Заявка ожидает подтверждения администратором')
+
+  const pendingList = await call(base, '/api/admin/org-requests', { cookie: regCookie })
+  assert.equal(pendingList.status, 200)
+  assert.equal(pendingList.body.requests.length, 1)
+  const reqId = pendingList.body.requests[0].id
+
+  const approved = await call(base, `/api/admin/org-requests/${reqId}/approve`, { method: 'POST', cookie: regCookie })
+  assert.equal(approved.status, 200)
+
+  const loginByLogin = await call(base, '/api/login', {
+    method: 'POST',
+    json: { login: 'arman.serikov', password: 'secret1' },
+  })
+  assert.equal(loginByLogin.status, 200)
+  const cookie = loginByLogin.headers.get('set-cookie').split(';')[0]
   assert.equal((await call(base, '/api/admin/dashboard', { cookie })).status, 200)
   const me = await call(base, '/api/me', { cookie })
   assert.equal(me.body.organizationId, school.id)
@@ -408,4 +438,7 @@ test('регистрация директора школы: варианты, а
   })
   assert.equal(second.status, 201)
   assert.equal(second.body.login, 'arman.serikov2')
+  const secondList = await call(base, '/api/admin/org-requests', { cookie: regCookie })
+  assert.equal(secondList.body.requests.length, 1)
+  assert.equal((await call(base, `/api/admin/org-requests/${secondList.body.requests[0].id}`, { method: 'DELETE', cookie: regCookie })).status, 200)
 })

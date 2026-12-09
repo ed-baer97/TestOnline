@@ -16,10 +16,12 @@ function slidesDir() {
 }
 
 export function slideFilePath(fileId) {
+  if (!isMediaId(fileId)) throw new Error('Некорректный идентификатор медиафайла')
   return path.join(slidesDir(), fileId)
 }
 
 export function videoFileName(lessonId, lang = 'ru') {
+  if (!isMediaId(lessonId)) throw new Error('Некорректный идентификатор урока')
   return lang === 'kk' ? `${lessonId}.kk` : lessonId
 }
 
@@ -60,17 +62,18 @@ export async function writeVideoStreamOrBuffer(filePath, source, maxBytes, { onE
       await new Promise((resolve, reject) => {
         const out = fs.createWriteStream(tmpPath)
         let settled = false
-        const stop = (error) => {
+        const stop = (error, drain = true) => {
           if (settled) return
           settled = true
           source.unpipe(out)
-          source.resume()
+          if (drain) source.resume()
+          else source.pause?.()
           out.destroy()
           reject(error)
         }
         source.on('data', (chunk) => {
           total += chunk.length
-          if (total > maxBytes) stop(onTooLarge())
+          if (total > maxBytes) stop(onTooLarge(), false)
         })
         source.on('error', stop)
         source.on('aborted', () => stop(onEmpty()))

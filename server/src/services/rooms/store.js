@@ -1,7 +1,9 @@
 import crypto from 'node:crypto'
-import { deleteLiveRoom, listLiveRooms, readLiveRoom, saveLiveRoom } from '../../repositories/liveRooms.js'
+import { deleteLiveRoom, listLiveRoomCodesByClass, readLiveRoom, saveLiveRoom } from '../../repositories/liveRooms.js'
 import { onRoomPersist } from './events.js'
 import { armTimer, clearTimer, closeQuestion } from './game.js'
+
+const { setTimeout: realSetTimeout, clearTimeout: realClearTimeout } = globalThis
 
 const PUBLIC_AUDIENCE = {
   kind: 'public',
@@ -14,17 +16,43 @@ const PUBLIC_AUDIENCE = {
 }
 
 const rooms = new Map()
+const classRooms = new Map()
 const ROOM_TTL_MS = 4 * 60 * 60 * 1000
 const PODIUM_TTL_MS = 30 * 60 * 1000
 const REMEMBER_MS = 1500
 
 const rememberTimers = new Map()
-const saveTails = new Map()
+const saveStates = new Map()
 const opening = new Map()
 
 onRoomPersist((room) => {
   void remember(room)
 })
+
+function indexClassRoom(room) {
+  const classId = room?.audience?.kind === 'private' ? room.audience.classId : null
+  if (!classId) return
+  let set = classRooms.get(classId)
+  if (!set) {
+    set = new Set()
+    classRooms.set(classId, set)
+  }
+  set.add(room.code)
+}
+
+function unindexClassRoom(code, classId = null) {
+  if (classId) {
+    const set = classRooms.get(classId)
+    if (set) {
+      set.delete(code)
+      if (!set.size) classRooms.delete(classId)
+    }
+    return
+  }
+  for (const [cid, set] of classRooms) {
+    if (set.delete(code) && !set.size) classRooms.delete(cid)
+  }
+}
 
 export async function createRoom(quiz, audience = null) {
   let code
@@ -60,6 +88,7 @@ export async function createRoom(quiz, audience = null) {
     podiumAt: null,
   }
   rooms.set(code, room)
+  indexClassRoom(room)
   await remember(room)
   return room
 }
@@ -100,27 +129,63 @@ function thaw(data) {
 function dropTimer(map, code) {
   const timer = map.get(code)
   if (!timer) return
-  clearTimeout(timer)
+  realClearTimeout(timer)
   map.delete(code)
 }
 
-function enqueueSave(room) {
-  const code = room.code
+function writeSnapshot(room) {
   const payload = JSON.stringify(freeze(room))
   const updatedAt = new Date().toISOString()
-  const prev = saveTails.get(code) || Promise.resolve()
-  const next = prev
-    .then(() => saveLiveRoom(code, payload, updatedAt))
-    .catch((error) => {
-      console.error('Не удалось сохранить комнату', error)
+  const classId = room.audience?.kind === 'private' ? room.audience.classId : null
+  return saveLiveRoom(room.code, payload, updatedAt, classId, room.status).catch((error) => {
+    console.error('Не удалось сохранить комнату', error)
+  })
+}
+
+// Схлопывает параллельные сохранения одной комнаты (write-coalescing):
+// пока идёт запись в Postgres, новые вызовы не выстраиваются в длинную цепочку,
+// а ждут один общий следующий снимок актуального состояния комнаты.
+function enqueueSave(room) {
+  const code = room.code
+  let state = saveStates.get(code)
+  if (!state) {
+    state = { inFlight: null, pending: null, latestRoom: room }
+    saveStates.set(code, state)
+  }
+  state.latestRoom = room
+
+  if (!state.inFlight) {
+    const run = writeSnapshot(room).finally(() => {
+      if (state.inFlight === run) state.inFlight = null
+      if (!state.pending && !state.inFlight && saveStates.get(code) === state) {
+        saveStates.delete(code)
+      }
     })
-  saveTails.set(code, next)
-  return next
+    state.inFlight = run
+    return run
+  }
+
+  if (!state.pending) {
+    state.pending = state.inFlight.then(async () => {
+      const target = state.latestRoom
+      state.pending = null
+      if (!rooms.has(target.code) && saveStates.get(code) !== state) return
+      const run = writeSnapshot(target).finally(() => {
+        if (state.inFlight === run) state.inFlight = null
+        if (!state.pending && !state.inFlight && saveStates.get(code) === state) {
+          saveStates.delete(code)
+        }
+      })
+      state.inFlight = run
+      await run
+    })
+  }
+  return state.pending
 }
 
 export function scheduleRemember(room) {
   if (rememberTimers.has(room.code)) return
-  const timer = setTimeout(() => {
+  const timer = realSetTimeout(() => {
     rememberTimers.delete(room.code)
     const live = rooms.get(room.code)
     if (live) void enqueueSave(live)
@@ -134,10 +199,12 @@ export async function remember(room) {
   await enqueueSave(room)
 }
 
-function forgetRoom(code) {
+function forgetRoom(code, classId = null) {
   dropTimer(rememberTimers, code)
-  const tail = saveTails.get(code) || Promise.resolve()
-  saveTails.delete(code)
+  unindexClassRoom(code, classId)
+  const state = saveStates.get(code)
+  const tail = state?.pending || state?.inFlight || Promise.resolve()
+  saveStates.delete(code)
   opening.delete(code)
   void tail.then(() => deleteLiveRoom(code)).catch((error) => {
     console.error('Не удалось удалить комнату', error)
@@ -147,7 +214,12 @@ function forgetRoom(code) {
 export function evictRoom(code) {
   const key = String(code || '')
   const room = rooms.get(key)
-  if (room) clearTimer(room)
+  if (room) {
+    clearTimer(room)
+    unindexClassRoom(key, room.audience?.classId)
+  } else {
+    unindexClassRoom(key)
+  }
   dropTimer(rememberTimers, key)
   rooms.delete(key)
   opening.delete(key)
@@ -155,13 +227,13 @@ export function evictRoom(code) {
 
 export async function flushRooms() {
   for (const room of rooms.values()) clearTimer(room)
-  // remember снимает отложенную запись и сразу кладёт текущее состояние в очередь,
-  // иначе ответ последних 1,5 секунд не попадает в Postgres при остановке.
   const live = [...rooms.values()]
   await Promise.all(live.map((room) => remember(room)))
-  await Promise.allSettled([...saveTails.values()])
-  saveTails.clear()
+  const pending = [...saveStates.values()].flatMap((s) => [s.inFlight, s.pending].filter(Boolean))
+  await Promise.allSettled(pending)
+  saveStates.clear()
   rooms.clear()
+  classRooms.clear()
   opening.clear()
 }
 
@@ -174,7 +246,7 @@ function fresh(room) {
   if (!expired(room)) return room
   clearTimer(room)
   rooms.delete(room.code)
-  forgetRoom(room.code)
+  forgetRoom(room.code, room.audience?.classId)
   return null
 }
 
@@ -205,6 +277,7 @@ async function loadRoom(key) {
     return null
   }
   rooms.set(key, room)
+  indexClassRoom(room)
   return room
 }
 
@@ -233,19 +306,17 @@ export function getRoom(code) {
 
 export async function listPrivateForClass(classId) {
   if (!classId) return []
-  const rows = await listLiveRooms()
-  const found = []
+  const candidates = new Set(classRooms.get(classId) || [])
+  const rows = await listLiveRoomCodesByClass(classId)
   for (const row of rows) {
-    let data
-    try {
-      data = JSON.parse(row.payload)
-    } catch {
+    if (row.code) candidates.add(row.code)
+  }
+  const found = []
+  for (const code of candidates) {
+    const room = await openRoom(code)
+    if (!room || room.audience?.kind !== 'private' || room.audience?.classId !== classId || room.status === 'podium') {
       continue
     }
-    if (data.audience?.kind !== 'private' || data.audience.classId !== classId) continue
-    if (data.status === 'podium') continue
-    const room = await openRoom(data.code)
-    if (!room || room.audience?.classId !== classId || room.status === 'podium') continue
     found.push({
       code: room.code,
       title: room.quiz.title,
@@ -262,7 +333,7 @@ setInterval(() => {
     if (expired(room, now)) {
       clearTimer(room)
       rooms.delete(code)
-      forgetRoom(code)
+      forgetRoom(code, room.audience?.classId)
     }
   }
 }, 60 * 1000).unref?.()

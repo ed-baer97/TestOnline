@@ -189,24 +189,23 @@ test('комната по REST: лобби, вход, ответы, раскры
   }
   const answered = await call(base, `/api/rooms/${code}/answer`, { method: 'POST', json: { playerToken: token(1), optionIndex: 0 } })
   assert.equal(answered.status, 200)
-  assert.deepEqual(Object.keys(answered.body), ['ok', 'points'])
-  assert.equal(answered.body.ok, true)
-  assert.ok(answered.body.points >= 990 && answered.body.points <= 1000)
-  const points = answered.body.points
+  assert.deepEqual(answered.body, { ok: true })
   const duplicate = await call(base, `/api/rooms/${code}/answer`, { method: 'POST', json: { playerToken: token(1), optionIndex: 1 } })
   assert.equal(duplicate.status, 400)
   assert.deepEqual(duplicate.body, { error: 'Ответ уже принят' })
 
   const afterAnswer = (await call(base, `/api/rooms/${code}/play?token=${token(1)}`)).body
-  assert.deepEqual(afterAnswer.me, { name: 'Аня', score: points, answered: true, answerIndex: 0, lastPoints: null, lastCorrect: null, rank: 1 })
+  assert.deepEqual(afterAnswer.me, { name: 'Аня', score: 0, answered: true, answerIndex: 0, lastPoints: null, lastCorrect: null, rank: 1 })
   const hostQuestion = (await call(base, `/api/rooms/${code}/host?token=${hostToken}`)).body
   assert.equal(hostQuestion.answeredCount, 1)
-  assert.deepEqual(hostQuestion.players.map((player) => [player.name, player.answered, player.score]), [['Аня', true, points], ['Боря', false, 0]])
+  assert.deepEqual(hostQuestion.players.map((player) => [player.name, player.answered, player.score]), [['Аня', true, 0], ['Боря', false, 0]])
 
   const reveal = await call(base, `/api/rooms/${code}/advance`, { method: 'POST', json: { hostToken } })
   assert.equal(reveal.body.status, 'reveal')
   assert.equal(reveal.body.endsAt, null)
   assert.deepEqual(reveal.body.question, { ...started.body.question, correctIndex: 0, optionCounts: [1, 0, 0] })
+  const points = reveal.body.leaderboard.find((entry) => entry.name === 'Аня').score
+  assert.ok(points >= 990 && points <= 1000)
   assert.deepEqual(reveal.body.leaderboard, [{ name: 'Аня', score: points, rank: 1 }, { name: 'Боря', score: 0, rank: 2 }])
   const boryaReveal = (await call(base, `/api/rooms/${code}/play?token=${token(2)}`)).body
   assert.deepEqual(boryaReveal.me, { name: 'Боря', score: 0, answered: false, answerIndex: null, lastPoints: 0, lastCorrect: false, rank: 2 })
@@ -223,7 +222,7 @@ test('комната по REST: лобби, вход, ответы, раскры
   assert.equal(second.answeredCount, 0)
   assert.deepEqual(second.players.map((player) => player.answered), [false, false])
   const wrongAnswer = await call(base, `/api/rooms/${code}/answer`, { method: 'POST', json: { playerToken: token(2), optionIndex: '1' } })
-  assert.deepEqual(wrongAnswer.body, { ok: true, points: 0 })
+  assert.deepEqual(wrongAnswer.body, { ok: true })
   assert.equal((await call(base, `/api/rooms/${code}/advance`, { method: 'POST', json: { hostToken } })).body.question.optionCounts.join(), '0,1')
 
   const podium = (await call(base, `/api/rooms/${code}/advance`, { method: 'POST', json: { hostToken } })).body

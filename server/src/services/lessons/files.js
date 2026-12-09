@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import { fail } from '../../domain/errors.js'
+import { createTtlCache } from '../../infrastructure/lruCache.js'
 import {
   ensureSlidesDir,
   isMediaId,
@@ -10,6 +11,24 @@ import {
   writeMediaFile,
 } from '../../infrastructure/mediaStorage.js'
 import * as lessonFilesRepo from '../../repositories/lessonFiles.js'
+
+const lessonFileCache = createTtlCache({ max: 5000, ttlMs: 30_000 })
+
+export function invalidateFileCache(fileId) {
+  if (fileId) lessonFileCache.delete(fileId)
+}
+
+export function clearFileCache() {
+  lessonFileCache.clear()
+}
+
+export async function cachedLessonFileMeta(fileId) {
+  let row = lessonFileCache.get(fileId)
+  if (row) return row
+  row = await lessonFilesRepo.findLessonFileWithGroups(fileId)
+  if (row && !String(row.lesson_id).startsWith('import:')) lessonFileCache.set(fileId, row)
+  return row || null
+}
 
 // Файлы слайдов и видео лежат на диске. Раньше картинки хранились в lesson_files.data_base64;
 // при старте такие строки один раз переносятся на диск, колонка остаётся пустой.
@@ -35,6 +54,7 @@ export async function dropFiles(ids) {
   for (const id of ids) {
     if (isMediaId(id)) await removeMediaFile(filePath(id))
     await lessonFilesRepo.deleteLessonFile(id)
+    invalidateFileCache(id)
   }
 }
 
@@ -65,6 +85,7 @@ export async function claimImportedFile(fileId, lessonId, owned) {
   const row = await lessonFilesRepo.findLessonFileOwner(fileId)
   if (!row || !String(row.lesson_id).startsWith('import:')) return ''
   await lessonFilesRepo.moveLessonFile(fileId, lessonId)
+  invalidateFileCache(fileId)
   owned.add(fileId)
   return fileId
 }

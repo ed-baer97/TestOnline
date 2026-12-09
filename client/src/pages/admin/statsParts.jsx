@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Crumbs, Empty, Rate } from '../../components/kit.jsx'
 import { DataTable } from '../../components/table.jsx'
 import { MIN_PERSON_SAMPLE, MIN_SAMPLE, formatNumber, rateOf } from '../../lib/format.js'
+import { useLessonOrgPeople } from '../../state/admin/platformStats.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 
 export function StatsHeader({ crumbs, title, subtitle, aside }) {
@@ -60,6 +61,14 @@ export function PeopleTable({ people, kind = 'lesson' }) {
       empty={kind === 'quiz' ? 'нет участников' : 'нет тестируемых'}
     />
   )
+}
+
+export function LazyLessonPeople({ lessonId, organizationId }) {
+  const { t } = useI18n()
+  const { data, error, loading } = useLessonOrgPeople(lessonId, organizationId)
+  if (error) return <p className="form-error">{t(error)}</p>
+  if (loading && !data) return <p className="muted">{t('Загрузка…')}</p>
+  return <PeopleTable people={data?.people} kind="lesson" />
 }
 
 // Вопросы, где выбирали неверный вариант, с фильтром по материалу.

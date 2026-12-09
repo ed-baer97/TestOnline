@@ -29,7 +29,7 @@ export function readPassword(value) {
 export function generatePassword() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'
   let out = ''
-  for (const byte of crypto.randomBytes(8)) out += alphabet[byte % alphabet.length]
+  for (let i = 0; i < 8; i += 1) out += alphabet[crypto.randomInt(0, alphabet.length)]
   return out
 }
 

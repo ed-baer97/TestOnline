@@ -6,5 +6,8 @@ client/dist
 server/node_modules
 server/data
 .env
+.env.*
+server/.env
+server/.env.*
 *.log
 .DS_Store

@@ -30,7 +30,7 @@ const server = {
 const client = {
   dir: 'client/src',
   layers: [
-    ['entry', /^(main\.jsx|styles\.css)$/],
+    ['entry', /^(main\.jsx|styles\.css|styles\/)/],
     ['app', /^app\//],
     ['pages', /^pages\//],
     ['components', /^components\//],

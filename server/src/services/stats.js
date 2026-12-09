@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
 import * as resultsRepo from '../repositories/results.js'
+import { invalidateStatsCache } from './admin/platformStats.js'
 import { getQuiz, listQuizzes } from './quizzes.js'
 
 export async function saveResult({ userId, quizId, quizTitle, code, players, startedAt, access, organizationId, classId, band }) {
@@ -17,6 +18,7 @@ export async function saveResult({ userId, quizId, quizTitle, code, players, sta
     classId,
     band,
   })
+  invalidateStatsCache()
 }
 
 export async function listResults(userId) {

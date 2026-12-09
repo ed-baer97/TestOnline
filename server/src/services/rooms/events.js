@@ -6,8 +6,8 @@ export function onRoomChange(listener) {
   listeners.add(listener)
 }
 
-export function publishRoom(room) {
-  for (const listener of listeners) listener(room)
+export function publishRoom(room, meta = { kind: 'full' }) {
+  for (const listener of listeners) listener(room, meta)
 }
 
 // store.js регистрирует сохранение комнаты при закрытии вопроса по таймеру (без циклического импорта).

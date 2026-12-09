@@ -22,6 +22,16 @@ export function leaderboard(room) {
     }))
 }
 
+export function buildBroadcastContext(room) {
+  const board = leaderboard(room)
+  const rankById = new Map(board.map((entry) => [entry.id, entry]))
+  let answeredCount = 0
+  for (const player of room.players.values()) {
+    if (player.answered) answeredCount += 1
+  }
+  return { board, rankById, answeredCount }
+}
+
 function questionPayload(question, reveal) {
   const payload = {
     text: question.text,
@@ -41,7 +51,23 @@ function optionCounts(room) {
   return counts
 }
 
-export function viewFor(room, viewer, board = leaderboard(room)) {
+export function viewFor(room, viewer, context = null) {
+  const ctx = Array.isArray(context)
+    ? {
+        board: context,
+        rankById: new Map(context.map((entry) => [entry.id, entry])),
+        answeredCount: null,
+      }
+    : (context || buildBroadcastContext(room))
+  const board = ctx.board
+  let answeredCount = ctx.answeredCount
+  if (answeredCount == null) {
+    answeredCount = 0
+    for (const player of room.players.values()) {
+      if (player.answered) answeredCount += 1
+    }
+  }
+
   const question = room.questionIndex >= 0 ? room.quiz.questions[room.questionIndex] : null
   const reveal = room.status === 'reveal'
   const showQuestion = room.status === 'question' || room.status === 'reveal'
@@ -54,7 +80,7 @@ export function viewFor(room, viewer, board = leaderboard(room)) {
     endsAt: room.status === 'question' ? room.endsAt : null,
     serverNow: Date.now(),
     playerCount: room.players.size,
-    answeredCount: [...room.players.values()].filter((player) => player.answered).length,
+    answeredCount,
   }
 
   if (viewer?.role === 'host') {
@@ -85,7 +111,7 @@ export function viewFor(room, viewer, board = leaderboard(room)) {
   }
 
   const player = room.players.get(viewer?.playerId)
-  const me = player ? board.find((entry) => entry.id === player.id) : null
+  const me = player ? ctx.rankById.get(player.id) : null
   const top = board.slice(0, 5).map(({ name, score, rank }) => ({ name, score, rank }))
   return {
     ...base,

@@ -3,23 +3,21 @@ import { appError, fail } from '../../domain/errors.js'
 import { lessonFormat, MAX_VIDEO, readDataUrl, readLang, VIDEO_TYPES } from '../../domain/lesson.js'
 import { cleanText } from '../../domain/text.js'
 import { ensureMediaDir, mediaFileStat, writeVideoStreamOrBuffer } from '../../infrastructure/mediaStorage.js'
-import * as lessonFilesRepo from '../../repositories/lessonFiles.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import { questionsFromXlsx } from '../quizExcel.js'
 import { canSee, mustLesson } from './access.js'
 import { getLesson } from './catalog.js'
-import { dropLessonFiles, filePath, fileUrl, mediaFileName, mediaPath, removeVideoFile, storeFile } from './files.js'
+import { cachedLessonFileMeta, dropLessonFiles, filePath, fileUrl, mediaFileName, mediaPath, removeVideoFile, storeFile } from './files.js'
 import { slidesFromPptx } from './pptx.js'
 
 export async function openLessonFile(actor, fileId) {
   assertRole(actor, 'super', 'org', 'learner')
   const target = filePath(fileId)
-  const row = await lessonFilesRepo.findLessonFile(fileId)
+  const row = await cachedLessonFileMeta(fileId)
   if (!row) fail('Файл не найден', 404)
   if (actor.role !== 'super') {
     if (String(row.lesson_id).startsWith('import:')) fail('Файл не найден', 404)
-    const lesson = await lessonsRepo.findLessonGroups(row.lesson_id)
-    if (!lesson || !(await canSee(actor, lesson))) fail('Файл не найден', 404)
+    if (!(await canSee(actor, row))) fail('Файл не найден', 404)
   }
   return { path: target, mime: row.mime }
 }

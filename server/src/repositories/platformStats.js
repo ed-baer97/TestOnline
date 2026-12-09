@@ -17,6 +17,22 @@ export async function countOrganizationsByRegion() {
   return new Map(rows.map((row) => [row.id, Number(row.n)]))
 }
 
+export async function aggregateRegionCatalogStats() {
+  return db.all(
+    `SELECT o.region_id,
+            COUNT(DISTINCT u.id)::int AS learners,
+            COUNT(DISTINCT a.user_id)::int AS active_learners,
+            COUNT(a.id)::int AS attempts,
+            COALESCE(SUM(a.score), 0)::int AS correct,
+            COALESCE(SUM(COALESCE(a.answered_count, a.total)), 0)::int AS answered
+       FROM users u
+       JOIN organizations o ON o.id = u.organization_id
+       LEFT JOIN lesson_attempts a ON a.user_id = u.id
+      WHERE u.role = 'learner'
+      GROUP BY o.region_id`,
+  )
+}
+
 export async function listAllLearnerRegions() {
   return db.all(
     `SELECT u.id, o.region_id
@@ -107,6 +123,101 @@ export async function listRegionLearners(regionId) {
   )
 }
 
+export async function aggregateRegionLessonOrgStats(regionId) {
+  return db.all(
+    `SELECT a.lesson_id,
+            u.organization_id,
+            COUNT(a.id)::int AS attempts,
+            COUNT(DISTINCT a.user_id)::int AS learners,
+            COALESCE(SUM(a.score), 0)::int AS correct,
+            COALESCE(SUM(COALESCE(a.answered_count, a.total)), 0)::int AS answered
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+       JOIN organizations o ON o.id = u.organization_id
+      WHERE u.role = 'learner' AND o.region_id = ?
+      GROUP BY a.lesson_id, u.organization_id`,
+    regionId,
+  )
+}
+
+export async function aggregateRegionDistrictLessonScores(regionId) {
+  return db.all(
+    `SELECT o.district_id,
+            COALESCE(SUM(a.score), 0)::int AS correct,
+            COALESCE(SUM(COALESCE(a.answered_count, a.total)), 0)::int AS answered
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+       JOIN organizations o ON o.id = u.organization_id
+      WHERE u.role = 'learner' AND o.region_id = ? AND o.district_id IS NOT NULL
+      GROUP BY o.district_id`,
+    regionId,
+  )
+}
+
+export async function countRegionActiveLearners(regionId) {
+  const row = await db.get(
+    `SELECT COUNT(DISTINCT a.user_id)::int AS n
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+       JOIN organizations o ON o.id = u.organization_id
+      WHERE u.role = 'learner' AND o.region_id = ?`,
+    regionId,
+  )
+  return Number(row?.n || 0)
+}
+
+export async function aggregateRegionOrgActiveLearners(regionId) {
+  return db.all(
+    `SELECT u.organization_id,
+            COUNT(DISTINCT a.user_id)::int AS active_learners
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+       JOIN organizations o ON o.id = u.organization_id
+      WHERE u.role = 'learner' AND o.region_id = ?
+      GROUP BY u.organization_id`,
+    regionId,
+  )
+}
+
+export async function aggregateRegionLessonAnswerChoices(regionId) {
+  return db.all(
+    `SELECT a.lesson_id,
+            a.lang,
+            elem->>'questionId' AS question_id,
+            (elem->>'chosen')::int AS chosen,
+            COUNT(*)::int AS cnt
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+       JOIN organizations o ON o.id = u.organization_id
+       CROSS JOIN LATERAL jsonb_array_elements(
+         CASE WHEN a.answers IS NOT NULL AND a.answers LIKE '[%' THEN a.answers::jsonb ELSE '[]'::jsonb END
+       ) AS elem
+      WHERE u.role = 'learner'
+        AND o.region_id = ?
+        AND (elem->>'chosen') ~ '^[0-9]+$'
+        AND (elem->>'chosen')::int >= 0
+      GROUP BY a.lesson_id, a.lang, elem->>'questionId', (elem->>'chosen')::int`,
+    regionId,
+  )
+}
+
+export async function listLessonOrgPeople(lessonId, organizationId) {
+  return db.all(
+    `SELECT u.id,
+            COALESCE(NULLIF(u.display_name, ''), u.login) AS name,
+            COUNT(a.id)::int AS attempts,
+            COALESCE(SUM(a.score), 0)::int AS correct,
+            COALESCE(SUM(COALESCE(a.answered_count, a.total)), 0)::int AS answered
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+      WHERE a.lesson_id = ? AND u.role = 'learner' AND u.organization_id = ?
+      GROUP BY u.id, u.display_name, u.login
+      ORDER BY COALESCE(NULLIF(u.display_name, ''), u.login)`,
+    lessonId,
+    organizationId,
+  )
+}
+
 export async function listRegionLessonAttempts(regionId) {
   return db.all(
     `SELECT a.lesson_id, a.user_id, a.lang, a.answers
@@ -145,6 +256,57 @@ export async function listOrgLearners(orgId) {
     `SELECT id, display_name, login, class_id
        FROM users
       WHERE role = 'learner' AND organization_id = ?`,
+    orgId,
+  )
+}
+
+export async function aggregateOrgLearnerStats(orgId) {
+  return db.all(
+    `SELECT a.user_id,
+            COUNT(a.id)::int AS attempts,
+            COALESCE(SUM(a.score), 0)::int AS correct,
+            COALESCE(SUM(COALESCE(a.answered_count, a.total)), 0)::int AS answered,
+            MAX(a.finished_at) AS last_at
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+      WHERE u.role = 'learner' AND u.organization_id = ?
+      GROUP BY a.user_id`,
+    orgId,
+  )
+}
+
+export async function aggregateOrgLessonStats(orgId) {
+  return db.all(
+    `SELECT a.lesson_id,
+            COUNT(a.id)::int AS attempts,
+            COUNT(DISTINCT a.user_id)::int AS learners,
+            COALESCE(SUM(a.score), 0)::int AS correct,
+            COALESCE(SUM(COALESCE(a.answered_count, a.total)), 0)::int AS answered
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+      WHERE u.role = 'learner' AND u.organization_id = ?
+      GROUP BY a.lesson_id`,
+    orgId,
+  )
+}
+
+export async function aggregateOrgLessonAnswerChoices(orgId) {
+  return db.all(
+    `SELECT a.lesson_id,
+            a.lang,
+            elem->>'questionId' AS question_id,
+            (elem->>'chosen')::int AS chosen,
+            COUNT(*)::int AS cnt
+       FROM lesson_attempts a
+       JOIN users u ON u.id = a.user_id
+       CROSS JOIN LATERAL jsonb_array_elements(
+         CASE WHEN a.answers IS NOT NULL AND a.answers LIKE '[%' THEN a.answers::jsonb ELSE '[]'::jsonb END
+       ) AS elem
+      WHERE u.role = 'learner'
+        AND u.organization_id = ?
+        AND (elem->>'chosen') ~ '^[0-9]+$'
+        AND (elem->>'chosen')::int >= 0
+      GROUP BY a.lesson_id, a.lang, elem->>'questionId', (elem->>'chosen')::int`,
     orgId,
   )
 }

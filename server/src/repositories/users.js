@@ -26,13 +26,21 @@ export async function insertHost({ id, login, passwordHash, createdAt }) {
 }
 
 export async function findCredentials(login) {
-  return db.get('SELECT id, login, password_hash, role FROM users WHERE lower(login) = lower(?) OR lower(email) = lower(?)', login, login)
+  const value = String(login || '')
+  if (value.includes('@')) {
+    return db.get(
+      'SELECT id, login, password_hash, role, status FROM users WHERE lower(email) = lower(?) OR lower(login) = lower(?)',
+      value,
+      value,
+    )
+  }
+  return db.get('SELECT id, login, password_hash, role, status FROM users WHERE lower(login) = lower(?)', value)
 }
 
 // Пользователь вместе с регионом, организацией, классом и курсом — для профиля и сессии.
 export async function findProfileRow(id) {
   return db.get(
-    `SELECT u.id, u.login, u.email, u.role, u.password_hash, u.display_name, u.region_id, u.organization_id, u.class_id,
+    `SELECT u.id, u.login, u.email, u.role, u.status, u.password_hash, u.display_name, u.region_id, u.organization_id, u.class_id,
             r.name AS region_name, o.name AS organization_name,
             c.name AS class_name, c.grade, c.band, t.name AS track_name
      FROM users u
@@ -69,10 +77,10 @@ export async function insertSuperAdmin({ id, login, passwordHash, createdAt, dis
   )
 }
 
-export async function insertUser({ id, login, passwordHash, createdAt, role, displayName, regionId, organizationId, classId, email = null }) {
+export async function insertUser({ id, login, passwordHash, createdAt, role, displayName, regionId, organizationId, classId, email = null, status = 'active' }) {
   await db.run(
-    `INSERT INTO users (id, login, password_hash, created_at, role, display_name, region_id, organization_id, class_id, email)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (id, login, password_hash, created_at, role, display_name, region_id, organization_id, class_id, email, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     login,
     passwordHash,
@@ -83,6 +91,7 @@ export async function insertUser({ id, login, passwordHash, createdAt, role, dis
     organizationId,
     classId,
     email,
+    status,
   )
 }
 
@@ -133,17 +142,17 @@ export async function deleteRegionalAdmin(id) {
 // Администраторы организаций
 
 export async function countOrgAdmins(organizationId) {
-  return count("SELECT COUNT(*) AS n FROM users WHERE role = 'org' AND organization_id = ?", organizationId)
+  return count("SELECT COUNT(*) AS n FROM users WHERE role = 'org' AND COALESCE(status, 'active') = 'active' AND organization_id = ?", organizationId)
 }
 
 export async function countOrgAdminsIn(organizationIds) {
   if (!organizationIds.length) return 0
-  return count(`SELECT COUNT(*) AS n FROM users WHERE role = 'org' AND organization_id IN (${placeholders(organizationIds)})`, ...organizationIds)
+  return count(`SELECT COUNT(*) AS n FROM users WHERE role = 'org' AND COALESCE(status, 'active') = 'active' AND organization_id IN (${placeholders(organizationIds)})`, ...organizationIds)
 }
 
 export async function orgAdminCountsByOrganization(organizationIds) {
   return countsById(
-    `SELECT organization_id AS id, COUNT(*) AS n FROM users WHERE role = 'org' AND organization_id IN (${placeholders(organizationIds)}) GROUP BY organization_id`,
+    `SELECT organization_id AS id, COUNT(*) AS n FROM users WHERE role = 'org' AND COALESCE(status, 'active') = 'active' AND organization_id IN (${placeholders(organizationIds)}) GROUP BY organization_id`,
     organizationIds,
   )
 }
@@ -152,7 +161,7 @@ export async function listOrgAdminsInRegion(regionId) {
   return db.all(
     `SELECT u.id, u.login, u.display_name, u.organization_id, o.name AS organization_name
      FROM users u JOIN organizations o ON o.id = u.organization_id
-     WHERE u.role = 'org' AND o.region_id = ?`,
+     WHERE u.role = 'org' AND COALESCE(u.status, 'active') = 'active' AND o.region_id = ?`,
     regionId,
   )
 }
@@ -160,10 +169,66 @@ export async function listOrgAdminsInRegion(regionId) {
 export async function findOrgAdminInRegion(id, regionId) {
   return db.get(
     `SELECT u.id FROM users u JOIN organizations o ON o.id = u.organization_id
-     WHERE u.id = ? AND u.role = 'org' AND o.region_id = ?`,
+     WHERE u.id = ? AND u.role = 'org' AND COALESCE(u.status, 'active') = 'active' AND o.region_id = ?`,
     id,
     regionId,
   )
+}
+
+export async function listPendingOrgRequests(regionId = null) {
+  if (regionId) {
+    return db.all(
+      `SELECT u.id, u.login, u.email, u.display_name, u.created_at,
+              u.organization_id, o.name AS organization_name, o.name_kk AS organization_name_kk,
+              o.region_id, r.name AS region_name, r.name_kk AS region_name_kk
+       FROM users u
+       JOIN organizations o ON o.id = u.organization_id
+       JOIN regions r ON r.id = o.region_id
+       WHERE u.role = 'org' AND u.status = 'pending' AND o.region_id = ?
+       ORDER BY u.created_at DESC`,
+      regionId,
+    )
+  }
+  return db.all(
+    `SELECT u.id, u.login, u.email, u.display_name, u.created_at,
+            u.organization_id, o.name AS organization_name, o.name_kk AS organization_name_kk,
+            o.region_id, r.name AS region_name, r.name_kk AS region_name_kk
+     FROM users u
+     JOIN organizations o ON o.id = u.organization_id
+     JOIN regions r ON r.id = o.region_id
+     WHERE u.role = 'org' AND u.status = 'pending'
+     ORDER BY u.created_at DESC`,
+  )
+}
+
+export async function findPendingOrgRequest(id, regionId = null) {
+  if (regionId) {
+    return db.get(
+      `SELECT u.id, u.login, u.email, u.display_name, u.organization_id
+       FROM users u JOIN organizations o ON o.id = u.organization_id
+       WHERE u.id = ? AND u.role = 'org' AND u.status = 'pending' AND o.region_id = ?`,
+      id,
+      regionId,
+    )
+  }
+  return db.get(
+    "SELECT id, login, email, display_name, organization_id FROM users WHERE id = ? AND role = 'org' AND status = 'pending'",
+    id,
+  )
+}
+
+export async function approveOrgRequest(id) {
+  const result = await db.run("UPDATE users SET status = 'active' WHERE id = ? AND role = 'org' AND status = 'pending'", id)
+  return result.changes
+}
+
+export async function deletePendingOrgRequest(id) {
+  const result = await db.run("DELETE FROM users WHERE id = ? AND role = 'org' AND status = 'pending'", id)
+  return result.changes
+}
+
+export async function deletePendingOrgRequestsByOrganization(organizationId) {
+  await db.run("DELETE FROM users WHERE organization_id = ? AND role = 'org' AND status = 'pending'", organizationId)
 }
 
 export async function updateOrgAdmin(id, { displayName, organizationId }) {
@@ -303,17 +368,29 @@ export async function findTakenLoginsByPrefixes(prefixes) {
 }
 
 export async function insertLearners(learners) {
-  const values = []
-  const params = []
-  for (const item of learners) {
-    values.push('(?, ?, ?, ?, ?, ?, ?, ?)')
-    params.push(item.id, item.login, item.passwordHash, item.createdAt, 'learner', item.displayName, item.organizationId, item.classId)
+  if (!learners.length) return
+  const runBatch = async (queryable, chunk) => {
+    const values = []
+    const params = []
+    for (const item of chunk) {
+      values.push('(?, ?, ?, ?, ?, ?, ?, ?)')
+      params.push(item.id, item.login, item.passwordHash, item.createdAt, 'learner', item.displayName, item.organizationId, item.classId)
+    }
+    await queryable.run(
+      `INSERT INTO users (id, login, password_hash, created_at, role, display_name, organization_id, class_id)
+       VALUES ${values.join(', ')}`,
+      ...params,
+    )
   }
-  await db.run(
-    `INSERT INTO users (id, login, password_hash, created_at, role, display_name, organization_id, class_id)
-     VALUES ${values.join(', ')}`,
-    ...params,
-  )
+  if (learners.length <= 500) {
+    await runBatch(db, learners)
+    return
+  }
+  await db.tx(async (tx) => {
+    for (let start = 0; start < learners.length; start += 500) {
+      await runBatch(tx, learners.slice(start, start + 500))
+    }
+  })
 }
 
 export async function insertLearner(item) {

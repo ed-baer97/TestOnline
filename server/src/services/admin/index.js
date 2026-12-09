@@ -3,16 +3,19 @@ export { seedRegionCatalog } from './catalog.js'
 export { dashboard } from './dashboard.js'
 export { createDistrict, deleteDistrict, listDistricts } from './districts.js'
 export { launchTargets, listLaunchQuizzes, privateAudience, quizForRoom } from './launch.js'
-export { orgStats, platformStats } from './platformStats.js'
+export { lessonOrgPeople, orgStats, platformStats } from './platformStats.js'
 export { exportExistingLearners, exportLearnersWorkbook, importLearners, importLearnersList, learnersTemplate } from './learnersExcel.js'
 export { createLearner, deleteLearner, learnerTargets, listLearners, updateLearner } from './learners.js'
 export {
+  approveOrgAdminRequest,
   createOrgAdmin,
   createOrganization,
   deleteOrgAdmin,
   deleteOrganization,
   listOrgAdmins,
+  listOrgRequests,
   listOrganizations,
+  rejectOrgAdminRequest,
   updateOrgAdmin,
   updateOrganization,
 } from './organizations.js'

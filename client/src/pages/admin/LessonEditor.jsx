@@ -1,17 +1,10 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/kit.jsx'
-import { Slide } from '../../components/lesson/Slide.jsx'
 import { GroupChecks } from '../../components/admin/ui.jsx'
 import { blankFrame, blankQuestion, useLessonEditor } from '../../state/admin/materials.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
-
-const TONES = [
-  { id: 'sun', label: 'Солнце' },
-  { id: 'orbit', label: 'Орбита' },
-  { id: 'planets', label: 'Планеты' },
-  { id: 'earth', label: 'Земля' },
-]
+import { LessonQuestionPane, LessonSlidePane, LessonVideoPane } from './lessonEditorParts.jsx'
 
 export function LessonEditor() {
   const { lang, t } = useI18n()
@@ -283,198 +276,42 @@ export function LessonEditor() {
           )}
 
           {effectivePane === 'video' && (
-            <section className="admin-form">
-              <div className="form-card-head">
-                <h2>{t('Видео')}</h2>
-                <div className="row-actions">
-                  {videoName && (
-                    <button className="ghost" type="button" onClick={removeVideo}>{t('Удалить ролик')}</button>
-                  )}
-                  <label className="primary file-button">
-                    {t(videoName ? 'Заменить ролик' : 'Загрузить ролик')}
-                    <input className="sr-only" type="file" accept="video/mp4,video/webm,video/quicktime,video/ogg" onChange={pickVideo} />
-                  </label>
-                </div>
-              </div>
-              {videoName && <p className="muted">{videoName}</p>}
-              {uploadProgress != null && (
-                <div className="upload-progress">
-                  <p className="muted">
-                    {t('Загрузка видео {percent}%', { percent: uploadProgress })}
-                    {uploadingLang ? ` · ${t(uploadingLang === 'kk' ? 'Казахская версия' : 'Русская версия')}` : ''}
-                  </p>
-                  <div className="upload-track" role="progressbar" aria-valuenow={uploadProgress} aria-valuemin={0} aria-valuemax={100} aria-label={t('Загрузка видео')}>
-                    <div style={{ width: `${uploadProgress}%` }} />
-                  </div>
-                </div>
-              )}
-              {videoUrl ? (
-                <video key={`${contentLang}-${videoUrl}`} className="lesson-video" src={videoUrl} controls playsInline />
-              ) : (
-                <p className="muted">{t('Ролик ещё не загружен.')}</p>
-              )}
-            </section>
+            <LessonVideoPane
+              contentLang={contentLang}
+              videoName={videoName}
+              videoUrl={videoUrl}
+              uploadProgress={uploadProgress}
+              uploadingLang={uploadingLang}
+              onPickVideo={pickVideo}
+              onRemoveVideo={removeVideo}
+            />
           )}
 
-          {effectivePane === 'slide' && currentSlide && (
-            <div className="slide-workbench">
-              <article className="question-card slide-editor" key={currentSlide.id}>
-                <header>
-                  <strong>{t('Слайд {n}', { n: safeSlideIndex + 1 })} / {slides.length}</strong>
-                  <div className="row-actions">
-                    <button className="ghost small" type="button" disabled={safeSlideIndex === 0} onClick={() => stepSlide(currentSlide.id, -1)}>{t('Выше')}</button>
-                    <button className="ghost small" type="button" disabled={safeSlideIndex === slides.length - 1} onClick={() => stepSlide(currentSlide.id, 1)}>{t('Ниже')}</button>
-                    <button className="ghost small" type="button" disabled={slides.length <= 1} onClick={() => removeSlide(currentSlide.id)}>{t('Удалить')}</button>
-                  </div>
-                </header>
-                {currentSlide.kind === 'image' ? (
-                  <>
-                    {(currentSlide.dataUrl || currentSlide.imageUrl) && (
-                      <img src={currentSlide.dataUrl || currentSlide.imageUrl} alt="" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 16 }} />
-                    )}
-                    <label>
-                      {t('Подпись')}
-                      <input value={currentSlide.caption || ''} onChange={(event) => patchSlide(currentSlide.id, { caption: event.target.value })} />
-                    </label>
-                  </>
-                ) : (
-                  <>
-                    <div className="tone-row">
-                      {TONES.map((tone) => (
-                        <button
-                          key={tone.id}
-                          className={`ghost small ${currentSlide.tone === tone.id ? 'on' : ''}`}
-                          type="button"
-                          onClick={() => patchSlide(currentSlide.id, { tone: tone.id })}
-                        >
-                          {t(tone.label)}
-                        </button>
-                      ))}
-                    </div>
-                    <label>
-                      {t('Подпись')}
-                      <input value={currentSlide.kicker || ''} onChange={(event) => patchSlide(currentSlide.id, { kicker: event.target.value })} placeholder={t('Слайд 1')} />
-                    </label>
-                    <label>
-                      {t('Заголовок')}
-                      <input value={currentSlide.title} onChange={(event) => patchSlide(currentSlide.id, { title: event.target.value })} />
-                    </label>
-                    <label>
-                      {t('Текст, каждая строка отдельно')}
-                      <textarea
-                        rows={5}
-                        value={currentSlide.lines.join('\n')}
-                        onChange={(event) => patchSlide(currentSlide.id, { lines: event.target.value.split('\n') })}
-                      />
-                    </label>
-                  </>
-                )}
-                <div className="deck-bar">
-                  <button
-                    className="ghost small"
-                    type="button"
-                    disabled={safeSlideIndex === 0}
-                    onClick={() => setSlideIndex(Math.max(0, safeSlideIndex - 1))}
-                  >
-                    ← {t('Назад')}
-                  </button>
-                  <div className="row-actions">
-                    {safeSlideIndex < slides.length - 1 ? (
-                      <button
-                        className="ghost small"
-                        type="button"
-                        onClick={() => setSlideIndex(safeSlideIndex + 1)}
-                      >
-                        {t('Дальше')} →
-                      </button>
-                    ) : (
-                      <button className="ghost small" type="button" onClick={addSlide}>+ {t('Текстовый слайд')}</button>
-                    )}
-                  </div>
-                </div>
-              </article>
-
-              {previewSlide && (
-                <aside className="slide-live-preview">
-                  <p className="muted">{t('Предпросмотр')}</p>
-                  <Slide slide={previewSlide} />
-                </aside>
-              )}
-            </div>
+          {effectivePane === 'slide' && (
+            <LessonSlidePane
+              slides={slides}
+              safeSlideIndex={safeSlideIndex}
+              currentSlide={currentSlide}
+              previewSlide={previewSlide}
+              onStepSlide={stepSlide}
+              onRemoveSlide={removeSlide}
+              onPatchSlide={patchSlide}
+              onSelectSlide={setSlideIndex}
+              onAddSlide={addSlide}
+            />
           )}
 
-          {effectivePane === 'question' && currentQuestion && (
-            <article className="question-card" key={currentQuestion.id}>
-              <header>
-                <strong>{t('Вопрос {n}', { n: safeQuestionIndex + 1 })} / {questions.length}</strong>
-                <button
-                  className="ghost small"
-                  type="button"
-                  disabled={questions.length <= 1}
-                  onClick={() => removeQuestion(currentQuestion.id)}
-                >
-                  {t('Удалить')}
-                </button>
-              </header>
-              <label>
-                {t('Текст')}
-                <textarea
-                  rows={3}
-                  value={currentQuestion.text}
-                  onChange={(event) => setQuestions((current) => current.map((item) => (
-                    item.id === currentQuestion.id ? { ...item, text: event.target.value } : item
-                  )))}
-                />
-              </label>
-              <div className="option-edit">
-                {currentQuestion.options.map((option, optionIndex) => (
-                  <label className="option-line" key={`${currentQuestion.id}-${optionIndex}`}>
-                    <input
-                      type="radio"
-                      name={`correct-${contentLang}-${currentQuestion.id}`}
-                      checked={currentQuestion.correctIndex === optionIndex}
-                      onChange={() => setQuestions((current) => current.map((item) => (
-                        item.id === currentQuestion.id ? { ...item, correctIndex: optionIndex } : item
-                      )))}
-                    />
-                    <input
-                      value={option.text}
-                      placeholder={t('Вариант {n}', { n: optionIndex + 1 })}
-                      onChange={(event) => setQuestions((current) => current.map((item) => {
-                        if (item.id !== currentQuestion.id) return item
-                        const options = item.options.map((choice, index) => (
-                          index === optionIndex ? { text: event.target.value } : choice
-                        ))
-                        return { ...item, options }
-                      }))}
-                    />
-                  </label>
-                ))}
-              </div>
-              <div className="deck-bar">
-                <button
-                  className="ghost small"
-                  type="button"
-                  disabled={safeQuestionIndex === 0}
-                  onClick={() => setQuestionIndex(Math.max(0, safeQuestionIndex - 1))}
-                >
-                  ← {t('Назад')}
-                </button>
-                <div className="row-actions">
-                  {safeQuestionIndex < questions.length - 1 ? (
-                    <button
-                      className="ghost small"
-                      type="button"
-                      onClick={() => setQuestionIndex(safeQuestionIndex + 1)}
-                    >
-                      {t('Дальше')} →
-                    </button>
-                  ) : (
-                    <button className="ghost small" type="button" onClick={addQuestion}>+ {t('Добавить вопрос')}</button>
-                  )}
-                </div>
-              </div>
-            </article>
+          {effectivePane === 'question' && (
+            <LessonQuestionPane
+              contentLang={contentLang}
+              questions={questions}
+              safeQuestionIndex={safeQuestionIndex}
+              currentQuestion={currentQuestion}
+              onSetQuestions={setQuestions}
+              onRemoveQuestion={removeQuestion}
+              onSelectQuestion={setQuestionIndex}
+              onAddQuestion={addQuestion}
+            />
           )}
         </div>
       </div>

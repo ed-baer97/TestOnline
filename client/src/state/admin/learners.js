@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api/index.js'
 import { dropStatsCache } from './platformStats.js'
 
@@ -52,7 +52,7 @@ export function useLearners(isSuper = false, initial = {}) {
     ? (allOrganizations.find((org) => org.id === organizationId) || null)
     : null
 
-  function loadGroups(targetOrgId = organizationId) {
+  const fetchGroups = useCallback((targetOrgId) => {
     if (isSuper && !targetOrgId) {
       setTree(null)
       setGroups([])
@@ -73,9 +73,13 @@ export function useLearners(isSuper = false, initial = {}) {
         return first || null
       })
     })
+  }, [isSuper])
+
+  function loadGroups(targetOrgId = organizationId) {
+    return fetchGroups(targetOrgId)
   }
 
-  function loadPage(offset = 0) {
+  const loadPage = useCallback((offset = 0) => {
     if (isSuper && !organizationId) {
       setLearners([])
       setTotal(0)
@@ -90,7 +94,7 @@ export function useLearners(isSuper = false, initial = {}) {
       setTotal(data.total)
       setLearners((current) => (offset > 0 && current ? [...current, ...data.learners] : data.learners))
     })
-  }
+  }, [isSuper, organizationId, filter])
 
   function load() {
     return Promise.all([loadGroups(), loadPage(0)])
@@ -98,7 +102,7 @@ export function useLearners(isSuper = false, initial = {}) {
 
   useEffect(() => {
     if (!isSuper) {
-      loadGroups().catch((err) => setError(err.message))
+      fetchGroups('').catch((err) => setError(err.message))
       return
     }
     api.learnerTargets().then((data) => {
@@ -115,7 +119,7 @@ export function useLearners(isSuper = false, initial = {}) {
       setTargetsLoaded(true)
       setError(err.message)
     })
-  }, [isSuper, initialRegionId, initialOrgId])
+  }, [isSuper, initialRegionId, initialOrgId, fetchGroups])
 
   useEffect(() => {
     if (!initialClassId) return
@@ -124,8 +128,8 @@ export function useLearners(isSuper = false, initial = {}) {
 
   useEffect(() => {
     if (!isSuper || !targetsLoaded) return
-    loadGroups(organizationId).catch((err) => setError(err.message))
-  }, [isSuper, targetsLoaded, organizationId])
+    fetchGroups(organizationId).catch((err) => setError(err.message))
+  }, [isSuper, targetsLoaded, organizationId, fetchGroups])
 
   useEffect(() => {
     if (isSuper && !targetsLoaded) return
@@ -135,7 +139,7 @@ export function useLearners(isSuper = false, initial = {}) {
       return
     }
     loadPage(0).catch((err) => setError(err.message))
-  }, [isSuper, targetsLoaded, organizationId, filter])
+  }, [isSuper, targetsLoaded, organizationId, loadPage])
 
   useEffect(() => {
     const timer = setTimeout(() => {

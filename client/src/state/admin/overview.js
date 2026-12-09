@@ -1,18 +1,17 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/index.js'
+import { useSession } from '../session.js'
 
 export function useAdminProfile() {
-  const [me, setMe] = useState(null)
+  const session = useSession()
   const [error, setError] = useState('')
 
   useEffect(() => {
-    api.me().then((data) => {
-      if (!data.ok) setError('Нужен вход')
-      else setMe(data)
-    }).catch((err) => setError(err.message))
-  }, [])
+    if (session === null) setError('Нужен вход')
+    else setError('')
+  }, [session])
 
-  return { me, error }
+  return { me: session || null, error }
 }
 
 export function useDashboard() {

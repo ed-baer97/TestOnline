@@ -21,11 +21,13 @@ export async function orgStats(actor, requestedOrgId = null) {
   const org = actor.role === 'regional'
     ? await orgInRegion(organizationId, actor.regionId)
     : await mustOrg(organizationId)
-  const [region, classRows, learnerRows, attemptRows, lessonRows, resultRows] = await Promise.all([
+  const [region, classRows, learnerRows, learnerStatRows, lessonStatRows, choiceRows, lessonRows, resultRows] = await Promise.all([
     mustRegion(org.regionId),
     classesRepo.listClassesWithLearners([org.id]),
     statsRepo.listOrgLearners(org.id),
-    statsRepo.listOrgLessonAttempts(org.id),
+    statsRepo.aggregateOrgLearnerStats(org.id),
+    statsRepo.aggregateOrgLessonStats(org.id),
+    statsRepo.aggregateOrgLessonAnswerChoices(org.id),
     statsRepo.listAllLessons(),
     statsRepo.listOrgPrivateResults(org.id),
   ])
@@ -33,70 +35,38 @@ export async function orgStats(actor, requestedOrgId = null) {
   const quizRows = await statsRepo.listQuizzesByIds(quizIds)
 
   const classById = new Map(classRows.map((item) => [item.id, item]))
-  const people = new Map(learnerRows.map((row) => [row.id, {
-    id: row.id,
-    name: row.display_name || '',
-    login: row.login,
-    classId: row.class_id || '',
-    classCaption: classCaption(classById.get(row.class_id)) || '',
-    band: classById.get(row.class_id)?.band || '',
-    attempts: 0,
-    correct: 0,
-    answered: 0,
-    lastAt: null,
-  }]))
+  const learnerStatById = new Map(learnerStatRows.map((row) => [row.user_id, row]))
+  const people = new Map(learnerRows.map((row) => {
+    const stat = learnerStatById.get(row.id)
+    return [row.id, {
+      id: row.id,
+      name: row.display_name || '',
+      login: row.login,
+      classId: row.class_id || '',
+      classCaption: classCaption(classById.get(row.class_id)) || '',
+      band: classById.get(row.class_id)?.band || '',
+      attempts: Number(stat?.attempts || 0),
+      correct: Number(stat?.correct || 0),
+      answered: Number(stat?.answered || 0),
+      lastAt: stat?.last_at || null,
+    }]
+  }))
 
-  const attemptsByLesson = new Map()
-  for (const row of attemptRows) {
-    const list = attemptsByLesson.get(row.lesson_id) || []
-    list.push(row)
-    attemptsByLesson.set(row.lesson_id, list)
-  }
-
+  const lessonStatById = new Map(lessonStatRows.map((row) => [row.lesson_id, row]))
+  const lessonPacks = new Map()
   const mistakes = new Map()
   const totals = { attempts: 0, correct: 0, answered: 0, quizRuns: 0, quizParticipants: 0, quizCorrect: 0, quizAnswered: 0 }
   const lessons = []
+
   for (const row of lessonRows) {
+    const stat = lessonStatById.get(row.id)
+    const attempts = Number(stat?.attempts || 0)
     const assigned = BANDS.some((band) => org.groups[band.id] && row[band.id])
-    const attempts = (attemptsByLesson.get(row.id) || []).filter((attempt) => people.has(attempt.user_id))
-    if (!assigned && !attempts.length) continue
-    const ru = questionMap(row.questions)
-    const kk = questionMap(row.questions_kk)
-    const learners = new Set()
-    let correct = 0
-    let answered = 0
-    for (const attempt of attempts) {
-      const person = people.get(attempt.user_id)
-      learners.add(attempt.user_id)
-      person.attempts += 1
-      if (!person.lastAt || String(attempt.finished_at) > String(person.lastAt)) person.lastAt = attempt.finished_at
-      const pack = attempt.lang === 'kk' && kk.size ? kk : ru
-      const given = parseJson(attempt.answers, [])
-      if (!Array.isArray(given)) continue
-      for (const answer of given) {
-        const question = pack.get(answer?.questionId)
-        if (!question) continue
-        const chosen = Number(answer.chosen)
-        if (!Number.isInteger(chosen) || chosen < 0) continue
-        const right = chosen === question.correctIndex
-        answered += 1
-        person.answered += 1
-        if (right) {
-          correct += 1
-          person.correct += 1
-        }
-        const bucket = mistakeBucket(mistakes, `lesson:${row.id}:${question.id}`, {
-          text: ru.get(question.id)?.text || question.text || '',
-          textKk: kk.get(question.id)?.text || '',
-          source: row.title,
-          sourceKk: row.title_kk || '',
-          kind: 'Урок',
-        })
-        if (right) bucket.correct += 1
-        else bucket.wrong += 1
-      }
-    }
-    totals.attempts += attempts.length
+    if (!assigned && !attempts) continue
+    lessonPacks.set(row.id, { row, ru: questionMap(row.questions), kk: questionMap(row.questions_kk) })
+    const correct = Number(stat?.correct || 0)
+    const answered = Number(stat?.answered || 0)
+    totals.attempts += attempts
     totals.correct += correct
     totals.answered += answered
     lessons.push({
@@ -106,12 +76,32 @@ export async function orgStats(actor, requestedOrgId = null) {
       format: row.format === 'video' ? 'Видео' : 'Презентация',
       groups: groupLabels(row),
       bands: BANDS.filter((band) => row[band.id]).map((band) => band.id),
-      attempts: attempts.length,
-      learners: learners.size,
+      attempts,
+      learners: Number(stat?.learners || 0),
       correct,
       answered,
       rate: rateFrom(correct, answered),
     })
+  }
+
+  for (const choice of choiceRows) {
+    const packEntry = lessonPacks.get(choice.lesson_id)
+    if (!packEntry) continue
+    const { row, ru, kk } = packEntry
+    const pack = choice.lang === 'kk' && kk.size ? kk : ru
+    const question = pack.get(choice.question_id)
+    if (!question) continue
+    const right = Number(choice.chosen) === question.correctIndex
+    const count = Number(choice.cnt || 0)
+    const bucket = mistakeBucket(mistakes, `lesson:${row.id}:${question.id}`, {
+      text: ru.get(question.id)?.text || question.text || '',
+      textKk: kk.get(question.id)?.text || '',
+      source: row.title,
+      sourceKk: row.title_kk || '',
+      kind: 'Урок',
+    })
+    if (right) bucket.correct += count
+    else bucket.wrong += count
   }
 
   const quizById = new Map(quizRows.map((row) => [row.id, { row, parsed: parseQuizQuestions(row.questions) }]))

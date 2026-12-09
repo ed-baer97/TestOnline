@@ -4,7 +4,11 @@ import { io } from 'socket.io-client'
 import { api } from '../api/index.js'
 import { readHostToken } from './roomTokens.js'
 
-// Экран ведущего подключается по Socket.io и получает мгновенные обновления комнаты.
+const FALLBACK_POLL_MS = 1500
+const SOCKET_GRACE_MS = 1500
+
+// Экран ведущего подключается по Socket.io и получает мгновенные обновления комнаты,
+// а при обрыве WebSocket автоматически переходит на резервный REST-опрос до восстановления сокета.
 export function useHostRoom(code) {
   const [state, setState] = useState(null)
   const [error, setError] = useState('')
@@ -22,33 +26,91 @@ export function useHostRoom(code) {
     const socket = io({ withCredentials: true })
     socketRef.current = socket
     let stopped = false
+    let socketJoined = false
+    let fallbackTimer = null
+    let graceTimer = null
+
+    const stopFallback = () => {
+      if (graceTimer) {
+        clearTimeout(graceTimer)
+        graceTimer = null
+      }
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer)
+        fallbackTimer = null
+      }
+    }
+
+    const pollRest = async () => {
+      if (stopped || socketJoined) return
+      try {
+        const next = await api.hostRoom(code, token)
+        if (stopped || socketJoined) return
+        setState(next)
+        setOnline(true)
+        setError('')
+        if (next?.status === 'podium') return
+      } catch (err) {
+        if (stopped || socketJoined) return
+        setOnline(false)
+        if (err.message === 'Комната не найдена') setError(err.message)
+      }
+      if (!stopped && !socketJoined) {
+        fallbackTimer = setTimeout(pollRest, FALLBACK_POLL_MS)
+      }
+    }
+
+    const startFallback = () => {
+      if (stopped || socketJoined || fallbackTimer) return
+      fallbackTimer = setTimeout(pollRest, 0)
+    }
+
+    graceTimer = setTimeout(() => {
+      graceTimer = null
+      if (!stopped && !socketJoined) startFallback()
+    }, SOCKET_GRACE_MS)
 
     const join = () => {
       socket.timeout(8000).emit('host:join', { code, hostToken: token }, (err, res) => {
         if (stopped) return
         if (err) {
+          socketJoined = false
           setOnline(false)
+          startFallback()
           return
         }
         if (res?.error) {
+          socketJoined = false
+          stopFallback()
           setOnline(false)
           setError(res.error)
           return
         }
+        socketJoined = true
+        stopFallback()
         setOnline(true)
         setError('')
       })
     }
 
     socket.on('connect', () => {
-      setOnline(true)
       join()
     })
+    socket.on('connect_error', () => {
+      if (stopped) return
+      socketJoined = false
+      startFallback()
+    })
     socket.on('disconnect', () => {
-      if (!stopped) setOnline(false)
+      if (stopped) return
+      socketJoined = false
+      setOnline(false)
+      startFallback()
     })
     socket.on('sync', (next) => {
       if (stopped) return
+      socketJoined = true
+      stopFallback()
       setState(next)
       setOnline(true)
       setError('')
@@ -56,6 +118,7 @@ export function useHostRoom(code) {
 
     return () => {
       stopped = true
+      stopFallback()
       socket.disconnect()
       if (socketRef.current === socket) socketRef.current = null
     }
@@ -66,9 +129,16 @@ export function useHostRoom(code) {
     if (!token || state?.status === 'podium') return
     const socket = socketRef.current
     if (socket?.connected) {
-      socket.timeout(4000).emit('host:advance', (err, res) => {
+      socket.timeout(4000).emit('host:advance', async (err, res) => {
         if (err) {
-          setOnline(false)
+          try {
+            setState(await api.advanceRoom(code, token))
+            setError('')
+            setOnline(true)
+          } catch (restErr) {
+            setOnline(false)
+            if (restErr.message !== 'Сейчас это действие недоступно') setError(restErr.message)
+          }
           return
         }
         if (res?.error && res.error !== 'Сейчас это действие недоступно') setError(res.error)
@@ -78,6 +148,7 @@ export function useHostRoom(code) {
     try {
       setState(await api.advanceRoom(code, token))
       setError('')
+      setOnline(true)
     } catch (err) {
       if (err.message !== 'Сейчас это действие недоступно') setError(err.message)
     }

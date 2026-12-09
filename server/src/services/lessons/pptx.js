@@ -1,8 +1,8 @@
 import crypto from 'node:crypto'
-import JSZip from 'jszip'
 import sharp from 'sharp'
 import { fail } from '../../domain/errors.js'
 import { MAX_IMAGE, TONES } from '../../domain/lesson.js'
+import { inspectZipBuffer } from '../../domain/zipGuard.js'
 
 const MAX_SLIDES = 20
 
@@ -116,12 +116,11 @@ export async function slidesFromPptx(buffer) {
   if (!Buffer.isBuffer(buffer) || !buffer.length) fail('Нужна презентация PowerPoint .pptx')
   const bytes = buffer
   if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) fail('Нужна презентация PowerPoint .pptx')
-  let zip
-  try {
-    zip = await JSZip.loadAsync(bytes)
-  } catch {
-    fail('Не удалось прочитать презентацию')
-  }
+  const zip = await inspectZipBuffer(bytes, {
+    maxEntries: 2000,
+    maxUncompressedBytes: 120 * 1024 * 1024,
+    invalidMessage: 'Не удалось прочитать презентацию',
+  })
   const presentation = await zip.file('ppt/presentation.xml')?.async('string')
   const rels = relationships(await zip.file('ppt/_rels/presentation.xml.rels')?.async('string'))
   if (!presentation) fail('Это не презентация PowerPoint')

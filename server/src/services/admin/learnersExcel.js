@@ -5,7 +5,7 @@ import { allocateUniqueLogin, generatePassword, loginBaseFromName, normalizeAcco
 import { fail } from '../../domain/errors.js'
 import { classCaption } from '../../domain/structure.js'
 import { cleanText } from '../../domain/text.js'
-import { hashPassword } from '../../infrastructure/passwords.js'
+import { hashPasswordBulk } from '../../infrastructure/passwords.js'
 import * as classesRepo from '../../repositories/classes.js'
 import * as usersRepo from '../../repositories/users.js'
 import { allocateAccountWithRetry } from '../accounts.js'
@@ -229,7 +229,7 @@ async function insertLearnerBatch(organizationId, rows, errors, emptyMessage = '
   const now = new Date().toISOString()
   for (let start = 0; start < fresh.length; start += 100) {
     const chunk = fresh.slice(start, start + 100)
-    const hashes = await Promise.all(chunk.map((row) => hashPassword(row.password)))
+    const hashes = await Promise.all(chunk.map((row) => hashPasswordBulk(row.password)))
     const batch = []
     chunk.forEach((row, index) => {
       const id = crypto.randomUUID()

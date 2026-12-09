@@ -2,7 +2,7 @@ import { api } from '../api/index.js'
 
 export function safeCsvCell(value) {
   const raw = String(value ?? '')
-  const safe = /^[=+\-@]/.test(raw) ? `'${raw}` : raw
+  const safe = /^[\t\r=+\-@]/.test(raw) ? `'${raw}` : raw
   return `"${safe.replace(/"/g, '""')}"`
 }
 

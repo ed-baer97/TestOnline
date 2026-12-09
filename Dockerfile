@@ -19,6 +19,7 @@ FROM node:22-bookworm-slim AS app
 ENV NODE_ENV=production \
     PORT=3001 \
     MEDIA_DIR=/data/media \
+    UV_THREADPOOL_SIZE=16 \
     NODE_OPTIONS=--no-warnings
 WORKDIR /app
 COPY --chown=node:node --from=server-deps /app/server/node_modules ./server/node_modules

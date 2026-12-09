@@ -23,10 +23,14 @@ import * as lessonFilesRepo from '../../repositories/lessonFiles.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import { attemptLimit, canSee, learnerBand, mustLesson, orgBands } from './access.js'
 import { attemptsOf, presentAttempt } from './attempts.js'
-import { claimImportedFile, dropFiles, dropLessonFiles, fileUrl, removeVideoFile, storeFile } from './files.js'
+import { claimImportedFile, clearFileCache, dropFiles, dropLessonFiles, fileUrl, removeVideoFile, storeFile } from './files.js'
 import { detachLesson, placeLesson, requireSection, sectionBrief, sectionBriefs } from './sections.js'
 
 function summary(row, best, section = null) {
+  const slideCount = row.slide_count != null ? Number(row.slide_count) : parseLessonList(row.slides).length
+  const slideCountKk = row.slide_count_kk != null ? Number(row.slide_count_kk) : parseLessonList(row.slides_kk).length
+  const questionCount = row.question_count != null ? Number(row.question_count) : parseLessonList(row.questions).length
+  const questionCountKk = row.question_count_kk != null ? Number(row.question_count_kk) : parseLessonList(row.questions_kk).length
   return {
     id: row.id,
     title: row.title || '',
@@ -34,15 +38,15 @@ function summary(row, best, section = null) {
     format: lessonFormat(row),
     groups: groupsFromRow(row),
     section,
-    slideCount: parseLessonList(row.slides).length,
-    slideCountKk: parseLessonList(row.slides_kk).length,
-    questionCount: parseLessonList(row.questions).length,
-    questionCountKk: parseLessonList(row.questions_kk).length,
+    slideCount,
+    slideCountKk,
+    questionCount,
+    questionCountKk,
     hasVideo: Boolean(row.video_mime),
     hasVideoKk: Boolean(row.video_mime_kk),
     languages: {
-      ru: packAvailable(row, 'ru'),
-      kk: packAvailable(row, 'kk'),
+      ru: questionCount > 0 && (lessonFormat(row) === 'video' ? Boolean(row.video_mime) : slideCount > 0),
+      kk: questionCountKk > 0 && (lessonFormat(row) === 'video' ? Boolean(row.video_mime_kk) : slideCountKk > 0),
     },
     best: best ? { score: Number(best.score), total: Number(best.total) } : null,
   }
@@ -258,6 +262,7 @@ async function saveLesson(id, input, seedKey) {
     })
   }
   if (sectionId) await placeLesson(id, sectionId)
+  clearFileCache()
   return getLesson({ role: 'super' }, id)
 }
 
@@ -280,4 +285,5 @@ export async function deleteLesson(actor, id) {
   await lessonAttemptsRepo.deleteLessonAttempts(id)
   await detachLesson(id)
   await lessonsRepo.deleteLesson(id)
+  clearFileCache()
 }

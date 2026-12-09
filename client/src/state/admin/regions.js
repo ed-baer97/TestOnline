@@ -81,15 +81,17 @@ export function useRegions() {
 
 export function useRegionalStaff() {
   const [admins, setAdmins] = useState(null)
+  const [requests, setRequests] = useState([])
   const [regions, setRegions] = useState([])
   const [form, setForm] = useState({ displayName: '', login: '', password: '', regionId: '' })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   function load() {
-    return Promise.all([api.regionalAdmins(), api.regions()]).then(([people, regionData]) => {
+    return Promise.all([api.regionalAdmins(), api.regions(), api.orgRequests()]).then(([people, regionData, reqs]) => {
       setAdmins(people.admins)
       setRegions(regionData.regions)
+      setRequests(reqs.requests || [])
       setForm((current) => ({ ...current, regionId: current.regionId || regionData.regions[0]?.id || '' }))
     })
   }
@@ -132,5 +134,30 @@ export function useRegionalStaff() {
     return api.updateRegionalAdmin(id, body)
   }
 
-  return { admins, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin }
+  async function approveRequest(person) {
+    setError('')
+    setNotice('')
+    try {
+      await api.approveOrgRequest(person.id)
+      dropStatsCache()
+      setNotice('Заявка одобрена')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function rejectRequest(person) {
+    setError('')
+    setNotice('')
+    try {
+      await api.rejectOrgRequest(person.id)
+      setNotice('Заявка отклонена')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  return { admins, requests, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest }
 }

@@ -7,7 +7,9 @@ import * as organizationsRepo from '../../repositories/organizations.js'
 import * as regionsRepo from '../../repositories/regions.js'
 import * as usersRepo from '../../repositories/users.js'
 import { changePassword, createAccount, profile } from '../accounts.js'
+import { clearUserCache } from '../accounts.js'
 import { mustRegion } from './scope.js'
+import { invalidateStatsCache } from './platformStats.js'
 
 export async function listRegions(actor) {
   assertRole(actor, 'super')
@@ -54,6 +56,8 @@ export async function updateRegion(actor, id, input) {
   const nameKk = input?.nameKk == null ? current.nameKk : optionalLabel(input.nameKk, 80, 'Название региона')
   await assertUniqueRegion(name, nameKk, id)
   await regionsRepo.updateRegion(id, { name, nameKk })
+  clearUserCache()
+  invalidateStatsCache()
   return mustRegion(id)
 }
 
@@ -64,6 +68,8 @@ export async function deleteRegion(actor, id) {
   const admins = await usersRepo.countRegionalAdminsInRegion(id)
   if (organizations || admins) fail('Сначала удалите организации и администраторов этого региона')
   await regionsRepo.deleteRegion(id)
+  clearUserCache()
+  invalidateStatsCache()
 }
 
 export async function listRegionalAdmins(actor) {

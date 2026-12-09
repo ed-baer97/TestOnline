@@ -40,8 +40,10 @@ export async function updateSection(id, { name, nameKk = '' }) {
 }
 
 export async function deleteSection(id) {
-  await db.run('DELETE FROM lesson_section_lessons WHERE section_id = ?', id)
-  await db.run('DELETE FROM lesson_sections WHERE id = ?', id)
+  await db.tx(async (tx) => {
+    await tx.run('DELETE FROM lesson_section_lessons WHERE section_id = ?', id)
+    await tx.run('DELETE FROM lesson_sections WHERE id = ?', id)
+  })
 }
 
 export async function listPlacements() {
@@ -63,17 +65,19 @@ export async function findPlacement(lessonId) {
 }
 
 export async function replacePlacement(lessonId, sectionId) {
-  await db.run('DELETE FROM lesson_section_lessons WHERE lesson_id = ?', lessonId)
-  const row = await db.get(
-    'SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lesson_section_lessons WHERE section_id = ?',
-    sectionId,
-  )
-  await db.run(
-    'INSERT INTO lesson_section_lessons (section_id, lesson_id, sort_order) VALUES (?, ?, ?)',
-    sectionId,
-    lessonId,
-    Number(row?.n || 0),
-  )
+  await db.tx(async (tx) => {
+    await tx.run('DELETE FROM lesson_section_lessons WHERE lesson_id = ?', lessonId)
+    const row = await tx.get(
+      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lesson_section_lessons WHERE section_id = ?',
+      sectionId,
+    )
+    await tx.run(
+      'INSERT INTO lesson_section_lessons (section_id, lesson_id, sort_order) VALUES (?, ?, ?)',
+      sectionId,
+      lessonId,
+      Number(row?.n || 0),
+    )
+  })
 }
 
 export async function deleteLessonPlacement(lessonId) {

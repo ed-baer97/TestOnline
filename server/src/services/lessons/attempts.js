@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { assertRole } from '../../domain/access.js'
 import { fail } from '../../domain/errors.js'
 import { attemptState, gradeAnswers, packAvailable, parseLessonList, readAnswers, readLang } from '../../domain/lesson.js'
+import { invalidateStatsCache } from '../admin/platformStats.js'
 import * as lessonAttemptsRepo from '../../repositories/lessonAttempts.js'
 import { attemptLimit, canSee, mustLesson } from './access.js'
 
@@ -44,12 +45,14 @@ export async function checkLesson(actor, id, answers, lang = 'ru') {
   }
 
   const attemptId = crypto.randomUUID()
+  const answeredCount = graded.results.filter((item) => item.chosen >= 0).length
   await lessonAttemptsRepo.insertAttempt({
     id: attemptId,
     lessonId: id,
     userId: actor.id,
     score: graded.score,
     total: graded.total,
+    answeredCount,
     finishedAt: new Date().toISOString(),
     answers: questions.map((question) => ({
       questionId: question.id,
@@ -65,7 +68,9 @@ export async function checkLesson(actor, id, answers, lang = 'ru') {
     const kept = after.slice(0, max)
     const last = kept[kept.length - 1]
     const lastQuestions = parseLessonList(readLang(last.lang) === 'kk' ? row.questions_kk : row.questions)
+    invalidateStatsCache()
     return { ...presentAttempt(last, lastQuestions), repeated: last.id !== attemptId, attempts: attemptState(kept, max) }
   }
+  invalidateStatsCache()
   return { ...graded, repeated: false, attempts: attemptState(after, max) }
 }

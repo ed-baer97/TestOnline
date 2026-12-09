@@ -57,8 +57,12 @@ export default function Register() {
             <Brand to="/" />
             <EnvControls />
           </div>
-          <h1>{t('Регистрация завершена')}</h1>
-          <p className="muted">{t('Сохраните логин — он понадобится для входа в кабинет.')}</p>
+          <h1>{t(created.pending ? 'Заявка отправлена' : 'Регистрация завершена')}</h1>
+          <p className="muted">
+            {t(created.pending
+              ? 'Сохраните логин. Доступ к кабинету откроется после подтверждения заявки администратором области.'
+              : 'Сохраните логин — он понадобится для входа в кабинет.')}
+          </p>
           <div className="register-login-box">
             <div>
               <span className="muted">{t('Ваш логин')}</span>
@@ -69,7 +73,7 @@ export default function Register() {
             </button>
           </div>
           <button className="primary" type="button" onClick={enterCabinet}>
-            {t('Перейти в кабинет')}
+            {t(created.pending ? 'Перейти ко входу' : 'Перейти в кабинет')}
           </button>
         </div>
       </main>

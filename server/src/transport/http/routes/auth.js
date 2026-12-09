@@ -6,11 +6,14 @@ import { createRateLimiter } from '../rateLimit.js'
 
 const LOGIN_WINDOW_MS = 60 * 1000
 // Логин считается отдельно от адреса: десять ошибок на один логин с любых IP.
-// Потолок на IP выше, чтобы класс за общим NAT не запирал кабинет друг другу.
+// Потолок на IP выше, чтобы класс за общим NAT не запирал кабинет друг другу,
+// а жёсткий лимит до проверки пароля защищает CPU от флуда scrypt.
 const LOGIN_ACCOUNT_MAX = 10
 const LOGIN_IP_MAX = 120
+const LOGIN_IP_FLOOD_MAX = 300
 const loginAccountLimiter = createRateLimiter({ windowMs: LOGIN_WINDOW_MS, max: LOGIN_ACCOUNT_MAX })
 const loginIpLimiter = createRateLimiter({ windowMs: LOGIN_WINDOW_MS, max: LOGIN_IP_MAX })
+const loginIpFloodLimiter = createRateLimiter({ windowMs: LOGIN_WINDOW_MS, max: LOGIN_IP_FLOOD_MAX })
 const registerIpLimiter = createRateLimiter({ windowMs: LOGIN_WINDOW_MS, max: 20 })
 
 function sendSession(res, user, passwordHash, status = 200) {
@@ -39,10 +42,11 @@ function loginKeys(req) {
 export function registerAuthRoutes(app) {
   app.post('/api/login', route(async (req, res) => {
     const keys = loginKeys(req)
-    if (loginAccountLimiter.isBlocked(keys.login)) {
+    if (loginIpFloodLimiter.isBlocked(keys.ip) || loginAccountLimiter.isBlocked(keys.login)) {
       res.status(429).json({ error: 'Слишком много попыток входа. Попробуйте через минуту' })
       return
     }
+    loginIpFloodLimiter.hit(keys.ip)
     const user = await authenticate(req.body?.login, req.body?.password)
     if (!user) {
       if (loginIpLimiter.isBlocked(keys.ip)) {
@@ -54,8 +58,13 @@ export function registerAuthRoutes(app) {
       res.status(401).json({ error: 'Неверный логин или пароль' })
       return
     }
+    if (user.pending) {
+      res.status(403).json({ error: 'Заявка ожидает подтверждения администратором' })
+      return
+    }
     loginAccountLimiter.reset(keys.login)
     loginIpLimiter.reset(keys.ip)
+    loginIpFloodLimiter.reset(keys.ip)
     sendSession(res, await profile(user.id), user.passwordHash)
   }))
 
@@ -86,7 +95,14 @@ export function registerAuthRoutes(app) {
       return
     }
     registerIpLimiter.hit(ip)
-    const { user, passwordHash } = await registerAccount(req.body || {})
-    sendSession(res, user, passwordHash, 201)
+    const { user } = await registerAccount(req.body || {})
+    res.status(201).json({
+      ok: true,
+      pending: true,
+      login: user.login,
+      ...(user.email ? { email: user.email } : {}),
+      role: user.role || 'org',
+      displayName: user.displayName || user.login,
+    })
   }))
 }

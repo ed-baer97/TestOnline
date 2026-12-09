@@ -12,7 +12,7 @@ import {
   lessonLockState,
   lessonTestState,
   maxAllowedSlide,
-} from '../src/state/lessonView.js'
+} from '../src/lib/lessonProgress.js'
 import { forgetPlayerToken, readHostToken, readPlayerToken, saveHostToken, savePlayerToken } from '../src/state/roomTokens.js'
 import { safeCsvCell } from '../src/state/export.js'
 
@@ -46,6 +46,7 @@ const cases = [
   [() => api.register({ role: 'org', organizationId: 'o1', firstName: 'Арман', lastName: 'Сериков', email: 'arman@school.kz', password: 'secret1' }), send('/api/register', 'POST', { role: 'org', organizationId: 'o1', firstName: 'Арман', lastName: 'Сериков', email: 'arman@school.kz', password: 'secret1' })],
   [() => api.dashboard(), get('/api/admin/dashboard')],
   [() => api.platformStats('r1'), get('/api/admin/platform-stats?regionId=r1')],
+  [() => api.lessonOrgPeople('l1', 'o1'), get('/api/admin/platform-stats/people?lessonId=l1&organizationId=o1')],
   [() => api.orgStats('o1'), get('/api/admin/org-stats?organizationId=o1')],
   [() => api.seedCatalog('r1'), send('/api/admin/catalog', 'POST', { regionId: 'r1' })],
   [() => api.districts(), get('/api/admin/districts')],
@@ -69,6 +70,9 @@ const cases = [
   [() => api.createOrgAdmin({ login: 'b' }), send('/api/admin/org-admins', 'POST', { login: 'b' })],
   [() => api.updateOrgAdmin('u2', { login: 'b' }), send('/api/admin/org-admins/u2', 'PATCH', { login: 'b' })],
   [() => api.deleteOrgAdmin('u2'), send('/api/admin/org-admins/u2', 'DELETE')],
+  [() => api.orgRequests(), get('/api/admin/org-requests')],
+  [() => api.approveOrgRequest('r1'), send('/api/admin/org-requests/r1/approve', 'POST')],
+  [() => api.rejectOrgRequest('r1'), send('/api/admin/org-requests/r1', 'DELETE')],
   [() => api.structure(), get('/api/admin/structure')],
   [() => api.structure('o1'), get('/api/admin/structure?organizationId=o1')],
   [() => api.learnerTargets(), get('/api/admin/learners/targets')],
@@ -119,10 +123,10 @@ const cases = [
   [() => api.createRoom({ quizId: 'q1', mode: 'private', organizationId: 'o1', classId: 'c1' }), send('/api/rooms', 'POST', { quizId: 'q1', mode: 'private', organizationId: 'o1', classId: 'c1' })],
   [() => api.liveQuizzes(), get('/api/learn/live')],
   [() => api.room('123456'), get('/api/rooms/123456')],
-  [() => api.hostRoom('123456', 'a+b/c='), get('/api/rooms/123456/host?token=a%2Bb%2Fc%3D')],
+  [() => api.hostRoom('123456', 'a+b/c='), { url: '/api/rooms/123456/host', init: { credentials: 'include', headers: { ...json, 'X-Room-Token': 'a+b/c=' } } }],
   [() => api.advanceRoom('123456', 'tok'), send('/api/rooms/123456/advance', 'POST', { hostToken: 'tok' })],
   [() => api.joinRoom('123456', { name: 'Аня', playerToken: 'p' }), send('/api/rooms/123456/join', 'POST', { name: 'Аня', playerToken: 'p' })],
-  [() => api.playRoom('123456', 'p t'), get('/api/rooms/123456/play?token=p%20t')],
+  [() => api.playRoom('123456', 'p t'), { url: '/api/rooms/123456/play', init: { credentials: 'include', headers: { ...json, 'X-Room-Token': 'p t' } } }],
   [() => api.answerRoom('123456', 'p', 2), send('/api/rooms/123456/answer', 'POST', { playerToken: 'p', optionIndex: 2 })],
   [() => api.network(), get('/api/network')],
   [() => api.importQuestions(xlsx), upload('/api/import', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
@@ -163,6 +167,8 @@ test('safeCsvCell защищает от формул и экранирует к�
   assert.equal(safeCsvCell('+100'), '"\'+100"')
   assert.equal(safeCsvCell('-5'), '"\'-5"')
   assert.equal(safeCsvCell('@cmd'), '"\'@cmd"')
+  assert.equal(safeCsvCell('\t=1+1'), '"\'\t=1+1"')
+  assert.equal(safeCsvCell('\r+1'), '"\'\r+1"')
   assert.equal(safeCsvCell('Школа "№3"'), '"Школа ""№3"""')
 })
 
