@@ -23,6 +23,7 @@ import {
   updateLessonSection,
 } from '../../../services/lessons/index.js'
 import { requireUser, route } from '../middleware.js'
+import { VIDEO_UPLOAD_MS, holdServerRequestTimeout } from '../requestTimeout.js'
 
 const largeLessonJson = express.json({ limit: '16mb' })
 
@@ -104,9 +105,13 @@ export function registerLessonRoutes(app) {
   app.post('/api/lessons/:id/check', guard, route(async (req, res) => {
     res.json(await checkLesson(req.user, req.params.id, req.body?.answers, req.body?.lang))
   }))
-  app.put('/api/admin/lessons/:id/video', guard, route(async (req, res) => {
-    req.setTimeout?.(10 * 60 * 1000)
-    res.setTimeout?.(10 * 60 * 1000)
+  app.put('/api/admin/lessons/:id/video', (req, res, next) => {
+    const release = holdServerRequestTimeout(req, VIDEO_UPLOAD_MS)
+    res.on('close', release)
+    req.setTimeout(VIDEO_UPLOAD_MS)
+    res.setTimeout(VIDEO_UPLOAD_MS)
+    next()
+  }, guard, route(async (req, res) => {
     const length = Number(req.headers['content-length'])
     if (Number.isFinite(length) && length > MAX_VIDEO) {
       res.status(413).json({ error: 'Видео больше 250 МБ' })
