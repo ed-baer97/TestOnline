@@ -5,13 +5,15 @@ import * as classesRepo from '../../repositories/classes.js'
 import * as statsRepo from '../../repositories/platformStats.js'
 import { mustOrg, mustRegion, orgInRegion } from './scope.js'
 import {
+  applyLessonChoices,
   countedQuizAnswers,
   groupLabels,
+  lessonPack,
   mistakeBucket,
   parseJson,
   parseQuizQuestions,
-  questionMap,
   rateFrom,
+  scoreOf,
 } from './statsHelpers.js'
 
 export async function orgStats(actor, requestedOrgId = null) {
@@ -36,8 +38,22 @@ export async function orgStats(actor, requestedOrgId = null) {
 
   const classById = new Map(classRows.map((item) => [item.id, item]))
   const learnerStatById = new Map(learnerStatRows.map((row) => [row.user_id, row]))
+  const lessonStatById = new Map(lessonStatRows.map((row) => [row.lesson_id, row]))
+  const lessonPacks = new Map()
+  const included = []
+  for (const row of lessonRows) {
+    const stat = lessonStatById.get(row.id)
+    const attempts = Number(stat?.attempts || 0)
+    const assigned = BANDS.some((band) => org.groups[band.id] && row[band.id])
+    if (!assigned && !attempts) continue
+    lessonPacks.set(row.id, lessonPack(row))
+    included.push({ row, stat, attempts })
+  }
+  const graded = applyLessonChoices(choiceRows, lessonPacks)
+  const mistakes = graded.mistakes
   const people = new Map(learnerRows.map((row) => {
     const stat = learnerStatById.get(row.id)
+    const score = scoreOf(graded.users, row.id)
     return [row.id, {
       id: row.id,
       name: row.display_name || '',
@@ -46,30 +62,19 @@ export async function orgStats(actor, requestedOrgId = null) {
       classCaption: classCaption(classById.get(row.class_id)) || '',
       band: classById.get(row.class_id)?.band || '',
       attempts: Number(stat?.attempts || 0),
-      correct: Number(stat?.correct || 0),
-      answered: Number(stat?.answered || 0),
+      correct: score.correct,
+      answered: score.answered,
       lastAt: stat?.last_at || null,
     }]
   }))
 
-  const lessonStatById = new Map(lessonStatRows.map((row) => [row.lesson_id, row]))
-  const lessonPacks = new Map()
-  const mistakes = new Map()
   const totals = { attempts: 0, correct: 0, answered: 0, quizRuns: 0, quizParticipants: 0, quizCorrect: 0, quizAnswered: 0 }
-  const lessons = []
-
-  for (const row of lessonRows) {
-    const stat = lessonStatById.get(row.id)
-    const attempts = Number(stat?.attempts || 0)
-    const assigned = BANDS.some((band) => org.groups[band.id] && row[band.id])
-    if (!assigned && !attempts) continue
-    lessonPacks.set(row.id, { row, ru: questionMap(row.questions), kk: questionMap(row.questions_kk) })
-    const correct = Number(stat?.correct || 0)
-    const answered = Number(stat?.answered || 0)
+  const lessons = included.map(({ row, stat, attempts }) => {
+    const score = scoreOf(graded.lessons, row.id)
     totals.attempts += attempts
-    totals.correct += correct
-    totals.answered += answered
-    lessons.push({
+    totals.correct += score.correct
+    totals.answered += score.answered
+    return {
       id: row.id,
       title: row.title,
       titleKk: row.title_kk || '',
@@ -78,31 +83,11 @@ export async function orgStats(actor, requestedOrgId = null) {
       bands: BANDS.filter((band) => row[band.id]).map((band) => band.id),
       attempts,
       learners: Number(stat?.learners || 0),
-      correct,
-      answered,
-      rate: rateFrom(correct, answered),
-    })
-  }
-
-  for (const choice of choiceRows) {
-    const packEntry = lessonPacks.get(choice.lesson_id)
-    if (!packEntry) continue
-    const { row, ru, kk } = packEntry
-    const pack = choice.lang === 'kk' && kk.size ? kk : ru
-    const question = pack.get(choice.question_id)
-    if (!question) continue
-    const right = Number(choice.chosen) === question.correctIndex
-    const count = Number(choice.cnt || 0)
-    const bucket = mistakeBucket(mistakes, `lesson:${row.id}:${question.id}`, {
-      text: ru.get(question.id)?.text || question.text || '',
-      textKk: kk.get(question.id)?.text || '',
-      source: row.title,
-      sourceKk: row.title_kk || '',
-      kind: 'Урок',
-    })
-    if (right) bucket.correct += count
-    else bucket.wrong += count
-  }
+      correct: score.correct,
+      answered: score.answered,
+      rate: rateFrom(score.correct, score.answered),
+    }
+  })
 
   const quizById = new Map(quizRows.map((row) => [row.id, { row, parsed: parseQuizQuestions(row.questions) }]))
   const emptyParsed = { count: 0, byId: new Map() }

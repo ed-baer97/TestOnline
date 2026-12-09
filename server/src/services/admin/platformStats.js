@@ -7,11 +7,12 @@ import { mustLesson } from '../lessons/access.js'
 import { mustOrg, mustRegion, orgInRegion } from './scope.js'
 import { buildLessonBands, buildQuizBands, notePrivateQuiz, notePublicQuiz } from './statsBands.js'
 import {
+  applyLessonChoices,
   groupLabels,
-  mistakeBucket,
+  lessonPack,
   parseQuizQuestions,
-  questionMap,
   rateFrom,
+  scoreOf,
   tallyQuiz,
 } from './statsHelpers.js'
 
@@ -27,13 +28,17 @@ async function regionCatalog() {
   const cached = statsCache.get('platform')
   if (cached) return cached
 
-  const [regions, districtCounts, orgCounts, catalogRows] = await Promise.all([
+  const [regions, districtCounts, orgCounts, catalogRows, lessonRows, choiceRows] = await Promise.all([
     statsRepo.listRegionStatsBase(),
     statsRepo.countDistrictsByRegion(),
     statsRepo.countOrganizationsByRegion(),
     statsRepo.aggregateRegionCatalogStats(),
+    statsRepo.listAllLessons(),
+    statsRepo.aggregateCatalogAnswerChoices(),
   ])
 
+  const packs = new Map(lessonRows.map((row) => [row.id, lessonPack(row)]))
+  const graded = applyLessonChoices(choiceRows, packs)
   const byRegion = new Map(catalogRows.map((row) => [row.region_id, row]))
   const totals = {
     regions: regions.length,
@@ -49,8 +54,11 @@ async function regionCatalog() {
     totals.learners += Number(row.learners || 0)
     totals.activeLearners += Number(row.active_learners || 0)
     totals.attempts += Number(row.attempts || 0)
-    totals.correct += Number(row.correct || 0)
-    totals.answered += Number(row.answered || 0)
+  }
+  for (const region of regions) {
+    const score = scoreOf(graded.regions, region.id)
+    totals.correct += score.correct
+    totals.answered += score.answered
   }
   totals.rate = rateFrom(totals.correct, totals.answered)
 
@@ -60,8 +68,9 @@ async function regionCatalog() {
     regions: regions
       .map((row) => {
         const stat = byRegion.get(row.id)
-        const correct = Number(stat?.correct || 0)
-        const answered = Number(stat?.answered || 0)
+        const score = scoreOf(graded.regions, row.id)
+        const correct = score.correct
+        const answered = score.answered
         return {
           id: row.id,
           name: row.name,
@@ -99,7 +108,6 @@ export async function platformStats(actor, requestedRegionId = null) {
     lessonRows,
     roster,
     lessonOrgRows,
-    districtScoreRows,
     activeLearnerCount,
     orgActiveRows,
     choiceRows,
@@ -111,7 +119,6 @@ export async function platformStats(actor, requestedRegionId = null) {
     statsRepo.listAllLessons(),
     statsRepo.listRegionLearners(regionId),
     statsRepo.aggregateRegionLessonOrgStats(regionId),
-    statsRepo.aggregateRegionDistrictLessonScores(regionId),
     statsRepo.countRegionActiveLearners(regionId),
     statsRepo.aggregateRegionOrgActiveLearners(regionId),
     statsRepo.aggregateRegionLessonAnswerChoices(regionId),
@@ -136,11 +143,12 @@ export async function platformStats(actor, requestedRegionId = null) {
     resultsByQuiz.set(key, list)
   }
 
-  const districtScores = new Map(
-    districtScoreRows.map((row) => [row.district_id, { correct: Number(row.correct || 0), answered: Number(row.answered || 0) }]),
-  )
+  const lessonPacks = new Map(lessonRows.map((row) => [row.id, lessonPack(row)]))
+  const graded = applyLessonChoices(choiceRows, lessonPacks)
+  const mistakes = graded.mistakes
+
   const districts = districtRows.map((row) => {
-    const score = districtScores.get(row.id) || { correct: 0, answered: 0 }
+    const score = scoreOf(graded.districts, row.id)
     return {
       id: row.id,
       name: row.name,
@@ -171,15 +179,15 @@ export async function platformStats(actor, requestedRegionId = null) {
   const lessonOrg = new Map()
   const lessonTotalsMap = new Map()
   const orgAttempts = new Map()
-  const orgLessonScores = new Map()
   const activeOrgs = new Set()
 
   for (const row of lessonOrgRows) {
+    const gradedOrg = scoreOf(graded.lessonOrgs, `${row.lesson_id}\0${row.organization_id}`)
     const stat = {
       attempts: Number(row.attempts || 0),
       learners: Number(row.learners || 0),
-      correct: Number(row.correct || 0),
-      answered: Number(row.answered || 0),
+      correct: gradedOrg.correct,
+      answered: gradedOrg.answered,
     }
     let byOrg = lessonOrg.get(row.lesson_id)
     if (!byOrg) {
@@ -191,32 +199,22 @@ export async function platformStats(actor, requestedRegionId = null) {
     const lt = lessonTotalsMap.get(row.lesson_id) || { attempts: 0, learners: 0, correct: 0, answered: 0 }
     lt.attempts += stat.attempts
     lt.learners += stat.learners
-    lt.correct += stat.correct
-    lt.answered += stat.answered
     lessonTotalsMap.set(row.lesson_id, lt)
 
     if (row.organization_id) {
       activeOrgs.add(row.organization_id)
       orgAttempts.set(row.organization_id, (orgAttempts.get(row.organization_id) || 0) + stat.attempts)
-      const os = orgLessonScores.get(row.organization_id) || { correct: 0, answered: 0 }
-      os.correct += stat.correct
-      os.answered += stat.answered
-      orgLessonScores.set(row.organization_id, os)
     }
   }
 
-  const lessonPacks = new Map()
-  const mistakes = new Map()
   const totals = { attempts: 0, correct: 0, answered: 0, quizRuns: 0, quizParticipants: 0, quizCorrect: 0, quizAnswered: 0 }
 
   const lessons = lessonRows.map((row) => {
-    const ru = questionMap(row.questions)
-    const kk = questionMap(row.questions_kk)
-    lessonPacks.set(row.id, { row, ru, kk })
-    const lt = lessonTotalsMap.get(row.id) || { attempts: 0, learners: 0, correct: 0, answered: 0 }
+    const lt = lessonTotalsMap.get(row.id) || { attempts: 0, learners: 0 }
+    const score = scoreOf(graded.lessons, row.id)
     totals.attempts += lt.attempts
-    totals.correct += lt.correct
-    totals.answered += lt.answered
+    totals.correct += score.correct
+    totals.answered += score.answered
     return {
       id: row.id,
       title: row.title,
@@ -226,35 +224,15 @@ export async function platformStats(actor, requestedRegionId = null) {
       bands: BANDS.filter((band) => row[band.id]).map((band) => band.id),
       attempts: lt.attempts,
       learners: lt.learners,
-      correct: lt.correct,
-      answered: lt.answered,
-      rate: rateFrom(lt.correct, lt.answered),
+      correct: score.correct,
+      answered: score.answered,
+      rate: rateFrom(score.correct, score.answered),
     }
   })
 
-  for (const choice of choiceRows) {
-    const packEntry = lessonPacks.get(choice.lesson_id)
-    if (!packEntry) continue
-    const { row, ru, kk } = packEntry
-    const pack = choice.lang === 'kk' && kk.size ? kk : ru
-    const question = pack.get(choice.question_id)
-    if (!question) continue
-    const right = Number(choice.chosen) === question.correctIndex
-    const count = Number(choice.cnt || 0)
-    const bucket = mistakeBucket(mistakes, `lesson:${row.id}:${question.id}`, {
-      text: ru.get(question.id)?.text || question.text || '',
-      textKk: kk.get(question.id)?.text || '',
-      source: row.title,
-      sourceKk: row.title_kk || '',
-      kind: 'Урок',
-    })
-    if (right) bucket.correct += count
-    else bucket.wrong += count
-  }
-
   const publicQuizzes = []
   const orgScores = new Map()
-  for (const [orgId, score] of orgLessonScores) orgScores.set(orgId, { ...score })
+  for (const [orgId, score] of graded.orgs) orgScores.set(orgId, { ...score })
   const quizPrivate = new Map()
   const quizPublic = new Map()
   const knownQuizIds = new Set(quizRows.map((row) => row.id))
@@ -342,15 +320,22 @@ export async function platformStats(actor, requestedRegionId = null) {
 export async function lessonOrgPeople(actor, lessonId, organizationId) {
   assertRole(actor, 'super', 'regional')
   if (!lessonId || !organizationId) fail('Укажите урок и организацию')
-  await mustLesson(lessonId)
+  const lesson = await mustLesson(lessonId)
   if (actor.role === 'regional') await orgInRegion(organizationId, actor.regionId)
   else await mustOrg(organizationId)
-  const rows = await statsRepo.listLessonOrgPeople(lessonId, organizationId)
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    attempts: Number(row.attempts || 0),
-    correct: Number(row.correct || 0),
-    answered: Number(row.answered || 0),
-  }))
+  const [rows, choices] = await Promise.all([
+    statsRepo.listLessonOrgPeople(lessonId, organizationId),
+    statsRepo.aggregateLessonOrgAnswerChoices(lessonId, organizationId),
+  ])
+  const graded = applyLessonChoices(choices, new Map([[lesson.id, lessonPack(lesson)]]))
+  return rows.map((row) => {
+    const score = scoreOf(graded.users, row.id)
+    return {
+      id: row.id,
+      name: row.name,
+      attempts: Number(row.attempts || 0),
+      correct: score.correct,
+      answered: score.answered,
+    }
+  })
 }

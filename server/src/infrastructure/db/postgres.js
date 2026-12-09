@@ -198,16 +198,38 @@ const SCHEMA = [
   'ALTER TABLE live_rooms ADD COLUMN IF NOT EXISTS status TEXT',
   'CREATE INDEX IF NOT EXISTS live_rooms_class_active ON live_rooms (class_id) WHERE class_id IS NOT NULL',
   'ALTER TABLE lesson_attempts ADD COLUMN IF NOT EXISTS answered_count INTEGER',
-  `UPDATE lesson_attempts
-     SET answered_count = CASE
-       WHEN answers IS NOT NULL AND answers LIKE '[%' THEN (
-         SELECT COUNT(*)::int
-           FROM jsonb_array_elements(answers::jsonb) AS elem
-          WHERE (elem->>'chosen') ~ '^[0-9]+$' AND (elem->>'chosen')::int >= 0
-       )
-       ELSE total
-     END
-   WHERE answered_count IS NULL`,
+  `CREATE OR REPLACE FUNCTION safe_jsonb(input text) RETURNS jsonb
+   LANGUAGE plpgsql AS $fn$
+   BEGIN
+     IF input IS NULL OR btrim(input) = '' THEN
+       RETURN NULL;
+     END IF;
+     RETURN input::jsonb;
+   EXCEPTION WHEN OTHERS THEN
+     RETURN NULL;
+   END;
+   $fn$`,
+  `UPDATE lesson_attempts AS la
+     SET answered_count = sub.cnt
+    FROM (
+      SELECT id,
+             CASE
+               WHEN answers IS NULL OR answers NOT LIKE '[%' THEN total
+               WHEN parsed IS NULL OR jsonb_typeof(parsed) <> 'array' THEN 0
+               ELSE (
+                 SELECT COUNT(*)::int
+                   FROM jsonb_array_elements(parsed) AS elem
+                  WHERE (elem->>'chosen') ~ '^[0-9]+$' AND (elem->>'chosen')::int >= 0
+               )
+             END AS cnt
+        FROM (
+          SELECT id, total, answers,
+                 safe_jsonb(CASE WHEN answers LIKE '[%' THEN answers ELSE NULL END) AS parsed
+            FROM lesson_attempts
+           WHERE answered_count IS NULL
+        ) raw
+    ) sub
+   WHERE la.id = sub.id`,
 ]
 
 const SCHEMA_LOCK_KEY = 748291045

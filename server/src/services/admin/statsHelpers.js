@@ -61,6 +61,66 @@ export function mistakeBucket(store, key, seed) {
   return store.get(key)
 }
 
+export function lessonPack(row) {
+  return { row, ru: questionMap(row.questions), kk: questionMap(row.questions_kk) }
+}
+
+export function scoreOf(store, key) {
+  return store.get(key) || { correct: 0, answered: 0 }
+}
+
+function bumpScore(store, key, right, count) {
+  if (!key) return
+  let score = store.get(key)
+  if (!score) {
+    score = { correct: 0, answered: 0 }
+    store.set(key, score)
+  }
+  score.answered += count
+  if (right) score.correct += count
+}
+
+// Доли верных и таблица ошибок смотрят на один и тот же текущий ключ вопроса.
+export function applyLessonChoices(choices, packs) {
+  const lessons = new Map()
+  const orgs = new Map()
+  const districts = new Map()
+  const regions = new Map()
+  const lessonOrgs = new Map()
+  const users = new Map()
+  const mistakes = new Map()
+  for (const choice of choices || []) {
+    const pack = packs.get(choice.lesson_id)
+    if (!pack) continue
+    const questions = choice.lang === 'kk' && pack.kk.size ? pack.kk : pack.ru
+    const question = questions.get(choice.question_id)
+    if (!question) continue
+    const chosen = Number(choice.chosen)
+    if (!Number.isInteger(chosen) || chosen < 0) continue
+    const count = Number(choice.cnt || 0)
+    if (!count) continue
+    const right = chosen === question.correctIndex
+    bumpScore(lessons, choice.lesson_id, right, count)
+    if (choice.organization_id) {
+      bumpScore(orgs, choice.organization_id, right, count)
+      bumpScore(lessonOrgs, `${choice.lesson_id}\0${choice.organization_id}`, right, count)
+    }
+    if (choice.district_id) bumpScore(districts, choice.district_id, right, count)
+    if (choice.region_id) bumpScore(regions, choice.region_id, right, count)
+    if (choice.user_id) bumpScore(users, choice.user_id, right, count)
+    const bucket = mistakeBucket(mistakes, `lesson:${pack.row.id}:${question.id}`, {
+      text: pack.ru.get(question.id)?.text || question.text || '',
+      textKk: pack.kk.get(question.id)?.text || '',
+      source: pack.row.title,
+      sourceKk: pack.row.title_kk || '',
+      kind: 'Урок',
+    })
+    if (right) bucket.correct += count
+    else bucket.wrong += count
+  }
+  return { lessons, orgs, districts, regions, lessonOrgs, users, mistakes }
+}
+
 export async function lessonScores(userIds) {
   const scores = new Map()
   if (!userIds.length) return scores
