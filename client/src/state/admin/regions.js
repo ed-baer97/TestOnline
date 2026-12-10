@@ -71,8 +71,10 @@ export function useRegions() {
       await api.deleteRegion(region.id)
       dropStatsCache()
       await load()
+      return true
     } catch (err) {
       setError(err.message)
+      return false
     }
   }
 

@@ -5,6 +5,7 @@ export { createDistrict, deleteDistrict, listDistricts } from './districts.js'
 export { launchTargets, listLaunchQuizzes, privateAudience, quizForRoom } from './launch.js'
 export { lessonOrgPeople, orgStats, platformStats } from './platformStats.js'
 export { exportExistingLearners, exportLearnersWorkbook, importLearners, importLearnersList, learnersTemplate } from './learnersExcel.js'
+export { importSchools, schoolsTemplate } from './schoolsExcel.js'
 export { createLearner, deleteLearner, learnerTargets, listLearners, updateLearner } from './learners.js'
 export {
   approveOrgAdminRequest,

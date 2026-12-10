@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api/index.js'
 import { EMPTY_GROUPS } from '../../lib/bands.js'
+
+export const SCHOOL_GROUPS = {
+  grades_1_4: true,
+  grades_5_9: true,
+  grades_10_11: true,
+  students: false,
+}
 import { dropStatsCache } from './platformStats.js'
 
 export function useOrganizations() {
@@ -231,4 +238,131 @@ export function useOrgStaff() {
   }
 
   return { admins, requests, organizations, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest }
+}
+
+export function useRegionSchools(regionId) {
+  const [organizations, setOrganizations] = useState(null)
+  const [districts, setDistricts] = useState([])
+  const [name, setName] = useState('')
+  const [nameKk, setNameKk] = useState('')
+  const [districtId, setDistrictId] = useState('')
+  const [districtName, setDistrictName] = useState('')
+  const [groups, setGroups] = useState(SCHOOL_GROUPS)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [importing, setImporting] = useState(false)
+
+  function load() {
+    if (!regionId) return Promise.resolve()
+    return Promise.all([api.organizations(regionId), api.districts(regionId)]).then(([data, area]) => {
+      setOrganizations(data.organizations)
+      setDistricts(area.districts)
+    })
+  }
+
+  useEffect(() => {
+    let alive = true
+    setOrganizations(null)
+    if (!regionId) return undefined
+    Promise.all([api.organizations(regionId), api.districts(regionId)])
+      .then(([data, area]) => {
+        if (!alive) return
+        setOrganizations(data.organizations)
+        setDistricts(area.districts)
+      })
+      .catch((err) => { if (alive) setError(err.message) })
+    return () => { alive = false }
+  }, [regionId])
+
+  async function createSchool(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      await api.createOrganization({
+        regionId,
+        name,
+        nameKk,
+        districtId: districtId || undefined,
+        groups,
+      })
+      dropStatsCache()
+      setName('')
+      setNameKk('')
+      setGroups(SCHOOL_GROUPS)
+      setNotice('Школа добавлена')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function addDistrict(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      const created = await api.createDistrict({ regionId, name: districtName })
+      dropStatsCache()
+      setDistrictName('')
+      setDistrictId(created.id)
+      setNotice('Район создан')
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function removeSchool(org) {
+    setError('')
+    setNotice('')
+    try {
+      await api.deleteOrganization(org.id)
+      dropStatsCache()
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function uploadSchools(file) {
+    setError('')
+    setNotice('')
+    setImporting(true)
+    try {
+      const result = await api.importSchools(regionId, file)
+      dropStatsCache()
+      const problems = result.errors?.length ? ` Ошибок: ${result.errors.length}.` : ''
+      setNotice(`Добавлено школ: ${result.created}. Уже были: ${result.skipped}.${problems}`)
+      await load()
+      return result
+    } catch (err) {
+      setError(err.message)
+      return null
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return {
+    organizations,
+    districts,
+    name,
+    setName,
+    nameKk,
+    setNameKk,
+    districtId,
+    setDistrictId,
+    districtName,
+    setDistrictName,
+    groups,
+    setGroups,
+    error,
+    notice,
+    importing,
+    createSchool,
+    addDistrict,
+    removeSchool,
+    uploadSchools,
+  }
 }

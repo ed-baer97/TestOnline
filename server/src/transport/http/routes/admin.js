@@ -21,10 +21,12 @@ import {
   exportExistingLearners,
   exportLearnersWorkbook,
   importLearners,
+  importSchools,
   importLearnersList,
   launchTargets,
   learnerTargets,
   learnersTemplate,
+  schoolsTemplate,
   lessonOrgPeople,
   listDistricts,
   listLaunchQuizzes,
@@ -108,7 +110,19 @@ export function registerAdminRoutes(app) {
     res.json({ ok: true })
   }))
   app.get('/api/admin/organizations', guard, route(async (req, res) => {
-    res.json({ organizations: await listOrganizations(req.user) })
+    const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
+    res.json({ organizations: await listOrganizations(req.user, regionId) })
+  }))
+  app.get('/api/admin/organizations/template', guard, route(async (req, res) => {
+    const lang = req.query.lang === 'kk' ? 'kk' : 'ru'
+    const buffer = await schoolsTemplate(lang)
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', 'attachment; filename="shkoly-shablon.xlsx"')
+    res.send(Buffer.from(buffer))
+  }))
+  app.post('/api/admin/organizations/import', guard, express.raw({ type: () => true, limit: '5mb' }), route(async (req, res) => {
+    const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
+    res.json(await importSchools(req.user, req.body, regionId))
   }))
   app.get('/api/admin/launch-targets', guard, route(async (req, res) => {
     res.json({ organizations: await launchTargets(req.user) })

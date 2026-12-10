@@ -457,3 +457,48 @@ test('массовая регистрация по ФИО, автологины,
   const deleted = await su(`/api/admin/learners/${single.body.id}`, { method: 'DELETE' })
   assert.deepEqual(deleted.body, { ok: true })
 })
+
+test('суперглавный добавляет школы региона вручную и из Excel', async (t) => {
+  const server = await startServer()
+  t.after(() => server.close())
+  const { base } = server
+  const root = await login(base, 'root', 'rootpass')
+  const region = (await call(base, '/api/admin/regions', {
+    method: 'POST',
+    cookie: root,
+    json: { name: 'Актюбинская область' },
+  })).body
+  const manual = await call(base, '/api/admin/organizations', {
+    method: 'POST',
+    cookie: root,
+    json: {
+      regionId: region.id,
+      name: 'Школа №1',
+      nameKk: '№1 мектеп',
+      groups: { grades_1_4: true, grades_5_9: true, grades_10_11: true },
+    },
+  })
+  assert.equal(manual.status, 201)
+  assert.equal(manual.body.name, 'Школа №1')
+
+  const book = new ExcelJS.Workbook()
+  const sheet = book.addWorksheet('Школы')
+  sheet.addRow(['Школа', 'Название, қазақша', 'Район'])
+  sheet.addRow(['Школа №1', '', 'Алгинский район'])
+  sheet.addRow(['Лицей №2', '№2 лицей', 'Алгинский район'])
+  const buffer = Buffer.from(await book.xlsx.writeBuffer())
+  const imported = await call(base, `/api/admin/organizations/import?regionId=${region.id}`, {
+    method: 'POST',
+    cookie: root,
+    body: buffer,
+    headers: { 'Content-Type': 'application/octet-stream' },
+  })
+  assert.equal(imported.status, 200, imported.text)
+  assert.equal(imported.body.created, 1)
+  assert.equal(imported.body.skipped, 1)
+
+  const list = await call(base, `/api/admin/organizations?regionId=${region.id}`, { cookie: root })
+  assert.equal(list.status, 200)
+  assert.equal(list.body.organizations.length, 2)
+  assert.equal(list.body.organizations.find((item) => item.name === 'Лицей №2').districtName, 'Алгинский район')
+})

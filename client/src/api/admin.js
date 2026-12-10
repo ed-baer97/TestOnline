@@ -15,7 +15,10 @@ export const adminApi = {
     method: 'POST',
     body: JSON.stringify(regionId ? { regionId } : {}),
   }),
-  districts: () => request('/api/admin/districts'),
+  districts: (regionId) => {
+    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
+    return request(`/api/admin/districts${query}`)
+  },
   createDistrict: (body) => request('/api/admin/districts', { method: 'POST', body: JSON.stringify(body) }),
   deleteDistrict: (id) => request(`/api/admin/districts/${id}`, { method: 'DELETE' }),
   regions: () => request('/api/admin/regions'),
@@ -26,7 +29,21 @@ export const adminApi = {
   createRegionalAdmin: (body) => request('/api/admin/regional-admins', { method: 'POST', body: JSON.stringify(body) }),
   updateRegionalAdmin: (id, body) => request(`/api/admin/regional-admins/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteRegionalAdmin: (id) => request(`/api/admin/regional-admins/${id}`, { method: 'DELETE' }),
-  organizations: () => request('/api/admin/organizations'),
+  organizations: (regionId) => {
+    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
+    return request(`/api/admin/organizations${query}`)
+  },
+  schoolsTemplate: (lang) => requestBlob(`/api/admin/organizations/template${lang === 'kk' ? '?lang=kk' : ''}`),
+  importSchools: (regionId, file) => {
+    if (!/\.xlsx$/i.test(file?.name || '')) return Promise.reject(new Error('Нужен файл Excel .xlsx'))
+    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('Файл больше 5 МБ'))
+    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
+    return request(`/api/admin/organizations/import${query}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    })
+  },
   launchTargets: () => request('/api/admin/launch-targets'),
   launchQuizzes: () => request('/api/admin/launch-quizzes'),
   createOrganization: (body) => request('/api/admin/organizations', { method: 'POST', body: JSON.stringify(body) }),

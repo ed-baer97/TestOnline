@@ -10,12 +10,20 @@ import * as organizationsRepo from '../../repositories/organizations.js'
 import * as tracksRepo from '../../repositories/tracks.js'
 import * as usersRepo from '../../repositories/users.js'
 import { changePassword, clearUserCache, createAccount, invalidateUserCache, profile } from '../accounts.js'
-import { mustOrg, orgInRegion } from './scope.js'
+import { mustOrg, mustRegion, orgInRegion } from './scope.js'
 import { invalidateStatsCache } from './platformStats.js'
 
-export async function listOrganizations(actor) {
-  assertRole(actor, 'regional')
-  const rows = await organizationsRepo.listOrganizations(actor.regionId)
+function actorRegionId(actor, regionId) {
+  assertRole(actor, 'regional', 'super')
+  if (actor.role === 'regional') return actor.regionId
+  if (!regionId || typeof regionId !== 'string') fail('Выберите регион')
+  return regionId
+}
+
+export async function listOrganizations(actor, regionId = null) {
+  const id = actorRegionId(actor, regionId)
+  if (actor.role === 'super') await mustRegion(id)
+  const rows = await organizationsRepo.listOrganizations(id)
   const ids = rows.map((org) => org.id)
   const learners = await usersRepo.learnerCountsByOrganization(ids)
   const classMap = await classesRepo.classCountsByOrganization(ids)
@@ -47,16 +55,17 @@ async function assertGroupsFree(orgId, groups) {
 }
 
 export async function createOrganization(actor, input) {
-  assertRole(actor, 'regional')
+  const regionId = actorRegionId(actor, input?.regionId)
+  if (actor.role === 'super') await mustRegion(regionId)
   const name = cleanLabel(input?.name, 2, 120, 'Название организации')
   const nameKk = optionalLabel(input?.nameKk, 120, 'Название организации')
   const groups = readGroups(input)
-  const districtId = await districtForOrganization(actor.regionId, input?.districtId)
-  await assertUniqueOrg(actor.regionId, name, nameKk)
+  const districtId = await districtForOrganization(regionId, input?.districtId)
+  await assertUniqueOrg(regionId, name, nameKk)
   const id = crypto.randomUUID()
   await organizationsRepo.insertOrganization({
     id,
-    regionId: actor.regionId,
+    regionId,
     name,
     nameKk,
     districtId,
@@ -83,8 +92,9 @@ export async function updateOrganization(actor, id, input) {
 }
 
 export async function deleteOrganization(actor, id) {
-  assertRole(actor, 'regional')
-  await orgInRegion(id, actor.regionId)
+  assertRole(actor, 'regional', 'super')
+  if (actor.role === 'regional') await orgInRegion(id, actor.regionId)
+  else await mustOrg(id)
   const admins = await usersRepo.countOrgAdmins(id)
   const classes = await classesRepo.countClasses(id)
   const tracks = await tracksRepo.countTracks(id)

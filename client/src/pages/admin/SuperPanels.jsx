@@ -1,30 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Drawer } from '../../components/Drawer.jsx'
 import { PageHeader } from '../../components/kit.jsx'
 import { DataTable } from '../../components/table.jsx'
-import { Notice, UserEditorForm } from '../../components/admin/ui.jsx'
+import { GroupChecks, Notice, UserEditorForm } from '../../components/admin/ui.jsx'
+import { api } from '../../api/index.js'
+import { useRegionSchools } from '../../state/admin/organizations.js'
 import { useRegionalStaff, useRegions } from '../../state/admin/regions.js'
+import { triggerDownload } from '../../state/export.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 
 export function Regions() {
   const { lang, t } = useI18n()
-  const { regions, name, setName, nameKk, setNameKk, drafts, setDrafts, error, notice, create, rename, seed, remove } = useRegions()
+  const { regions, name, setName, nameKk, setNameKk, error, notice, create } = useRegions()
   const [creating, setCreating] = useState(false)
-  const [editingId, setEditingId] = useState('')
 
   useEffect(() => {
     if (!notice) return
     setCreating(false)
-    setEditingId('')
   }, [notice])
-
-  const editingRegion = regions?.find((item) => item.id === editingId) || null
-  const editingDraft = editingRegion ? (drafts[editingRegion.id] || { name: editingRegion.name, nameKk: editingRegion.nameKk || '' }) : null
-
-  function confirmRemove(region) {
-    if (window.confirm(t('Удалить регион «{name}»?', { name: pick(lang, region.name, region.nameKk) }))) remove(region)
-  }
 
   return (
     <section className="stack">
@@ -37,7 +31,7 @@ export function Regions() {
         )}
       />
       <Notice error={error} notice={notice} />
-      <p className="muted">{t('Чтобы добавить администратора, откройте регион.')}</p>
+      <p className="muted">{t('Откройте регион, чтобы изменить его, добавить школы и администраторов.')}</p>
       {regions === null && !error && <p className="muted">{t('Загрузка…')}</p>}
       {regions && (
         <DataTable
@@ -77,20 +71,6 @@ export function Regions() {
               num: true,
               render: (region) => <Link to={`/admin/learners?regionId=${region.id}`}>{region.learners}</Link>,
             },
-            {
-              key: 'actions',
-              label: 'Действия',
-              sortable: false,
-              render: (region) => (
-                <div className="row-actions">
-                  <button className="ghost small" type="button" onClick={() => setEditingId(region.id)}>{t('Изменить')}</button>
-                  {/манг[ыи]стау|маңғыстау/i.test(`${region.name} ${region.nameKk || ''}`) && (
-                    <button className="ghost small" type="button" onClick={() => seed(region)}>{t('Загрузить школы')}</button>
-                  )}
-                  <button className="ghost small" type="button" onClick={() => confirmRemove(region)}>{t('Удалить')}</button>
-                </div>
-              ),
-            },
           ]}
         />
       )}
@@ -109,51 +89,33 @@ export function Regions() {
         </form>
       </Drawer>
 
-      <Drawer
-        open={Boolean(editingRegion)}
-        onClose={() => setEditingId('')}
-        title={editingRegion ? pick(lang, editingRegion.name, editingRegion.nameKk) : t('Регион')}
-      >
-        {editingRegion && editingDraft && (
-          <form className="stack" onSubmit={(event) => rename(event, editingRegion.id)}>
-            <label>
-              {t('Название, русский')}
-              <input
-                value={editingDraft.name}
-                onChange={(event) => setDrafts((current) => ({
-                  ...current,
-                  [editingRegion.id]: { ...(current[editingRegion.id] || editingDraft), name: event.target.value },
-                }))}
-              />
-            </label>
-            <label>
-              {t('Название, қазақша')}
-              <input
-                value={editingDraft.nameKk}
-                onChange={(event) => setDrafts((current) => ({
-                  ...current,
-                  [editingRegion.id]: { ...(current[editingRegion.id] || editingDraft), nameKk: event.target.value },
-                }))}
-              />
-            </label>
-            <button className="primary" type="submit">{t('Сохранить')}</button>
-          </form>
-        )}
-      </Drawer>
     </section>
   )
 }
 
 export function RegionalStaff() {
   const { regionId = '' } = useParams()
+  const navigate = useNavigate()
   const { lang, t } = useI18n()
   const { admins, requests, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest } = useRegionalStaff()
+  const regionTools = useRegions()
+  const schools = useRegionSchools(regionId)
   const [creating, setCreating] = useState(false)
   const [editingAdmin, setEditingAdmin] = useState(null)
+  const [editingRegion, setEditingRegion] = useState(false)
+  const [schoolsOpen, setSchoolsOpen] = useState(false)
 
   useEffect(() => {
     if (notice) setCreating(false)
   }, [notice])
+
+  useEffect(() => {
+    if (regionTools.notice) setEditingRegion(false)
+  }, [regionTools.notice])
+
+  useEffect(() => {
+    if (schools.notice === 'Школа добавлена') setSchoolsOpen(false)
+  }, [schools.notice])
 
   const region = regions.find((item) => item.id === regionId) || null
   const regionName = region ? pick(lang, region.name, region.nameKk) : ''
@@ -163,8 +125,24 @@ export function RegionalStaff() {
   )
   const regionRequests = requests.filter((item) => item.regionId === regionId)
 
+  const regionDraft = region ? (regionTools.drafts[region.id] || { name: region.name, nameKk: region.nameKk || '' }) : null
+
   function confirmRemove(person) {
     if (window.confirm(t('Удалить администратора {name}?', { name: person.displayName }))) remove(person)
+  }
+
+  async function confirmRemoveRegion() {
+    if (!region) return
+    if (!window.confirm(t('Удалить регион «{name}»?', { name: regionName }))) return
+    if (await regionTools.remove(region)) navigate('/admin/regions')
+  }
+
+  async function downloadTemplate() {
+    try {
+      triggerDownload(await api.schoolsTemplate(lang), 'shkoly-shablon.xlsx')
+    } catch (err) {
+      setError(err.message)
+    }
   }
 
   if (admins && regions.length > 0 && !region) {
@@ -181,14 +159,55 @@ export function RegionalStaff() {
         backTo="/admin/regions"
         backLabel="К регионам"
         title={regionName || t('Регион')}
-        subtitle={t('Администраторы области')}
-        actions={(
-          <button className="primary" type="button" disabled={!region} onClick={() => setCreating(true)}>
-            {t('+ Создать администратора')}
-          </button>
-        )}
+        actions={region ? (
+          <>
+            <button className="ghost" type="button" onClick={() => setEditingRegion(true)}>{t('Изменить')}</button>
+            <button className="ghost" type="button" onClick={() => setSchoolsOpen(true)}>{t('Загрузить школы')}</button>
+            <button className="ghost" type="button" onClick={confirmRemoveRegion}>{t('Удалить')}</button>
+            <button className="primary" type="button" onClick={() => setCreating(true)}>{t('+ Создать администратора')}</button>
+          </>
+        ) : null}
       />
-      <Notice error={error} notice={notice} />
+      <Notice error={error || regionTools.error || schools.error} notice={notice || regionTools.notice || schools.notice} />
+      <div className="section-head">
+        <h2>{t('Школы')}</h2>
+      </div>
+      {schools.organizations === null && !schools.error && <p className="muted">{t('Загрузка…')}</p>}
+      {schools.organizations && (
+        <DataTable
+          caption="Школы"
+          rows={schools.organizations}
+          search={(org) => `${org.name} ${org.nameKk || ''} ${org.districtName || ''}`}
+          columns={[
+            {
+              key: 'name',
+              label: 'Школа',
+              value: (org) => pick(lang, org.name, org.nameKk),
+              render: (org) => <span className="cell-name">{pick(lang, org.name, org.nameKk)}</span>,
+            },
+            {
+              key: 'district',
+              label: 'Район',
+              value: (org) => (org.districtName ? pick(lang, org.districtName, org.districtNameKk) : ''),
+              render: (org) => (org.districtName ? pick(lang, org.districtName, org.districtNameKk) : <span className="muted">—</span>),
+            },
+            {
+              key: 'actions',
+              label: 'Действия',
+              sortable: false,
+              render: (org) => (
+                <button className="ghost small" type="button" onClick={() => {
+                  if (window.confirm(t('Удалить организацию «{name}»?', { name: pick(lang, org.name, org.nameKk) }))) schools.removeSchool(org)
+                }}
+                >{t('Удалить')}</button>
+              ),
+            },
+          ]}
+        />
+      )}
+      <div className="section-head">
+        <h2>{t('Администраторы')}</h2>
+      </div>
       {regionRequests.length > 0 && (
         <DataTable
           caption="Заявки директоров"
@@ -240,6 +259,92 @@ export function RegionalStaff() {
           ]}
         />
       )}
+
+      <Drawer open={editingRegion} onClose={() => setEditingRegion(false)} title={regionName || t('Регион')}>
+        {region && regionDraft && (
+          <form className="stack" onSubmit={(event) => regionTools.rename(event, region.id)}>
+            <label>
+              {t('Название, русский')}
+              <input
+                value={regionDraft.name}
+                onChange={(event) => regionTools.setDrafts((current) => ({
+                  ...current,
+                  [region.id]: { ...(current[region.id] || regionDraft), name: event.target.value },
+                }))}
+              />
+            </label>
+            <label>
+              {t('Название, қазақша')}
+              <input
+                value={regionDraft.nameKk}
+                onChange={(event) => regionTools.setDrafts((current) => ({
+                  ...current,
+                  [region.id]: { ...(current[region.id] || regionDraft), nameKk: event.target.value },
+                }))}
+              />
+            </label>
+            <button className="primary" type="submit">{t('Сохранить')}</button>
+          </form>
+        )}
+      </Drawer>
+
+      <Drawer open={schoolsOpen} onClose={() => setSchoolsOpen(false)} title={t('Загрузить школы')}>
+        <div className="stack">
+          <Notice error={schools.error} notice={schools.notice} />
+          <form className="stack" onSubmit={schools.createSchool}>
+            <h2>{t('Добавить школу')}</h2>
+            <label>
+              {t('Школа')}
+              <input value={schools.name} onChange={(event) => schools.setName(event.target.value)} placeholder={t('Школа №3')} />
+            </label>
+            <label>
+              {t('Название, қазақша')}
+              <input value={schools.nameKk} onChange={(event) => schools.setNameKk(event.target.value)} placeholder="№3 мектеп" />
+            </label>
+            {schools.districts.length > 0 && (
+              <label>
+                {t('Район')}
+                <select value={schools.districtId} onChange={(event) => schools.setDistrictId(event.target.value)}>
+                  <option value="">{t('Выберите район')}</option>
+                  {schools.districts.map((district) => (
+                    <option key={district.id} value={district.id}>{pick(lang, district.name, district.nameKk)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <GroupChecks groups={schools.groups} onChange={schools.setGroups} />
+            <button className="primary" type="submit" disabled={schools.districts.length > 0 && !schools.districtId}>{t('Добавить школу')}</button>
+          </form>
+          <form className="stack" onSubmit={schools.addDistrict}>
+            <label>
+              {t('Новый район')}
+              <input value={schools.districtName} onChange={(event) => schools.setDistrictName(event.target.value)} placeholder={t('Бейнеуский район')} />
+            </label>
+            <button className="ghost" type="submit">{t('Добавить район')}</button>
+          </form>
+          <form className="stack" onSubmit={(event) => event.preventDefault()}>
+            <h2>{t('Файл Excel')}</h2>
+            <p className="muted">{t('Столбцы: школа, название на казахском и район. Район можно не заполнять, если в регионе районов ещё нет.')}</p>
+            <div className="row-actions">
+              <button className="ghost" type="button" onClick={downloadTemplate}>{t('Скачать шаблон')}</button>
+              <label className={`primary file-button${schools.importing ? ' disabled' : ''}`}>
+                {t(schools.importing ? 'Загрузка…' : 'Загрузить Excel')}
+                <input
+                  className="sr-only"
+                  type="file"
+                  accept=".xlsx"
+                  disabled={schools.importing}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) schools.uploadSchools(file)
+                  }}
+                />
+              </label>
+            </div>
+          </form>
+        </div>
+      </Drawer>
 
       <Drawer open={creating} onClose={() => setCreating(false)} title={t('Создать администратора')}>
         <form className="stack" onSubmit={(event) => create(event, regionId)}>
