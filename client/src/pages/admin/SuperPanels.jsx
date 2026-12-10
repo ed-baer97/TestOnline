@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Drawer } from '../../components/Drawer.jsx'
-import { PageHeader } from '../../components/kit.jsx'
+import { PageHeader, SearchBox } from '../../components/kit.jsx'
 import { DataTable } from '../../components/table.jsx'
 import { GroupChecks, Notice, UserEditorForm } from '../../components/admin/ui.jsx'
 import { api } from '../../api/index.js'
@@ -93,6 +93,94 @@ export function Regions() {
   )
 }
 
+function schoolColumns(lang, t, onRemove) {
+  return [
+    {
+      key: 'name',
+      label: 'Школа',
+      value: (org) => pick(lang, org.name, org.nameKk),
+      render: (org) => <span className="cell-name">{pick(lang, org.name, org.nameKk)}</span>,
+    },
+    {
+      key: 'actions',
+      label: 'Действия',
+      sortable: false,
+      render: (org) => (
+        <button
+          className="ghost small"
+          type="button"
+          onClick={() => {
+            if (window.confirm(t('Удалить организацию «{name}»?', { name: pick(lang, org.name, org.nameKk) }))) onRemove(org)
+          }}
+        >
+          {t('Удалить')}
+        </button>
+      ),
+    },
+  ]
+}
+
+function SchoolsByDistrict({ organizations, districts, onRemove }) {
+  const { lang, t } = useI18n()
+  const [query, setQuery] = useState('')
+  const needle = query.trim().toLocaleLowerCase('ru')
+  const filtered = organizations.filter((org) => {
+    if (!needle) return true
+    return `${org.name} ${org.nameKk || ''} ${org.districtName || ''} ${org.districtNameKk || ''}`.toLocaleLowerCase('ru').includes(needle)
+  })
+  const named = districts
+    .map((district) => ({
+      id: district.id,
+      name: pick(lang, district.name, district.nameKk),
+      schools: filtered.filter((org) => org.districtId === district.id),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'ru'))
+  const loose = filtered.filter((org) => !org.districtId || !districts.some((district) => district.id === org.districtId))
+  const groups = loose.length ? [...named, { id: '', name: t('Без района'), schools: loose }] : named
+
+  if (!districts.length) {
+    return (
+      <DataTable
+        caption="Школы"
+        rows={filtered}
+        search={(org) => `${org.name} ${org.nameKk || ''}`}
+        columns={schoolColumns(lang, t, onRemove)}
+      />
+    )
+  }
+
+  const visible = needle ? groups.filter((group) => group.schools.length) : groups
+  return (
+    <div className="stack">
+      <SearchBox value={query} onChange={setQuery} placeholder="Поиск школы" />
+      {!visible.length && <p className="muted">{t('Ничего не найдено')}</p>}
+      <div className="accordion">
+        {visible.map((group) => (
+          <details key={group.id || 'none'} open={visible.length === 1 || Boolean(needle)}>
+            <summary>
+              <span className="summary-line">
+                <span>{group.name}</span>
+                <span className="muted">{t('Школ: {count}', { count: group.schools.length })}</span>
+              </span>
+            </summary>
+            <div className="stack">
+              {group.schools.length ? (
+                <DataTable
+                  caption={group.name}
+                  rows={group.schools}
+                  columns={schoolColumns(lang, t, onRemove)}
+                />
+              ) : (
+                <p className="muted">{t('В этом районе пока нет школ.')}</p>
+              )}
+            </div>
+          </details>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export function RegionalStaff() {
   const { regionId = '' } = useParams()
   const navigate = useNavigate()
@@ -174,35 +262,10 @@ export function RegionalStaff() {
       </div>
       {schools.organizations === null && !schools.error && <p className="muted">{t('Загрузка…')}</p>}
       {schools.organizations && (
-        <DataTable
-          caption="Школы"
-          rows={schools.organizations}
-          search={(org) => `${org.name} ${org.nameKk || ''} ${org.districtName || ''}`}
-          columns={[
-            {
-              key: 'name',
-              label: 'Школа',
-              value: (org) => pick(lang, org.name, org.nameKk),
-              render: (org) => <span className="cell-name">{pick(lang, org.name, org.nameKk)}</span>,
-            },
-            {
-              key: 'district',
-              label: 'Район',
-              value: (org) => (org.districtName ? pick(lang, org.districtName, org.districtNameKk) : ''),
-              render: (org) => (org.districtName ? pick(lang, org.districtName, org.districtNameKk) : <span className="muted">—</span>),
-            },
-            {
-              key: 'actions',
-              label: 'Действия',
-              sortable: false,
-              render: (org) => (
-                <button className="ghost small" type="button" onClick={() => {
-                  if (window.confirm(t('Удалить организацию «{name}»?', { name: pick(lang, org.name, org.nameKk) }))) schools.removeSchool(org)
-                }}
-                >{t('Удалить')}</button>
-              ),
-            },
-          ]}
+        <SchoolsByDistrict
+          organizations={schools.organizations}
+          districts={schools.districts}
+          onRemove={schools.removeSchool}
         />
       )}
       <div className="section-head">
