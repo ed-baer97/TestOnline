@@ -166,7 +166,7 @@ function SchoolsByDistrict({ organizations, districts, onRemove }) {
             <div className="stack">
               {group.schools.length ? (
                 <DataTable
-                  caption={group.name}
+                  plain
                   rows={group.schools}
                   columns={schoolColumns(lang, t, onRemove)}
                 />
