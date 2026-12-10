@@ -106,6 +106,14 @@ test('урок: презентация, тест и видимость по гр
   const picture = await lessons.openLessonFile(pupil, uploaded.slides[0].fileId)
   assert.equal(picture.mime, 'image/png')
   assert.equal(fs.readFileSync(picture.path).toString('base64'), pixel.split(',')[1])
+  const juniorCopy = (await lessons.copyLessonForGroups(root, uploaded.id, ['grades_1_4']))[0]
+  assert.equal(juniorCopy.groups.grades_1_4, true)
+  assert.equal(juniorCopy.groups.grades_5_9, false)
+  assert.notEqual(juniorCopy.slides[0].fileId, uploaded.slides[0].fileId)
+  const copiedPicture = await lessons.openLessonFile(root, juniorCopy.slides[0].fileId)
+  assert.equal(fs.readFileSync(copiedPicture.path).toString('base64'), pixel.split(',')[1])
+  await assert.rejects(() => lessons.getLesson(pupil, juniorCopy.id), (error) => error.status === 404)
+  await lessons.deleteLesson(root, juniorCopy.id)
   const orgPicture = await lessons.openLessonFile(orgAdmin, uploaded.slides[0].fileId)
   assert.equal(orgPicture.mime, 'image/png')
   await assert.rejects(() => lessons.openLessonFile(student, uploaded.slides[0].fileId), (error) => error.status === 404)
@@ -326,7 +334,8 @@ test('внутри одного раздела уроки имеют свои к
   assert.equal(junior.section.name, 'Планеты')
   assert.equal(junior.section.nameKk, 'Ғаламшарлар')
   assert.deepEqual(junior.groups, { grades_1_4: true, grades_5_9: false, grades_10_11: false, students: false })
-  assert.deepEqual(middle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: true })
+  assert.deepEqual(middle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
+  assert.deepEqual(middle.extraGroups, ['students'])
 
   const updated = await lessons.updateLessonSection(root, section.id, {
     name: 'Космос',
@@ -343,7 +352,23 @@ test('внутри одного раздела уроки имеют свои к
   await lessons.assignLessonSection(root, middle.id, otherSection.id)
   const movedMiddle = await lessons.getLesson(root, middle.id)
   assert.equal(movedMiddle.section.id, otherSection.id)
-  assert.deepEqual(movedMiddle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: true })
+  assert.deepEqual(movedMiddle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
+
+  const lessonsRepo = await import('../src/repositories/lessons.js')
+  await lessonsRepo.setLessonGroups(middle.id, {
+    grades_1_4: false,
+    grades_5_9: true,
+    grades_10_11: false,
+    students: true,
+  })
+  assert.equal(await lessons.splitSharedLessons(), 1)
+  assert.equal(await lessons.splitSharedLessons(), 0)
+  const kept = await lessons.getLesson(root, middle.id)
+  assert.deepEqual(kept.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
+  const studentCopy = (await lessons.listLessons(root)).find((item) => item.title === 'Меркурий 5-9' && item.groups.students)
+  assert.ok(studentCopy)
+  assert.equal(studentCopy.groups.grades_5_9, false)
+  assert.equal(studentCopy.section.id, otherSection.id)
 
   await lessons.deleteLessonSection(root, section.id)
   const detached = await lessons.getLesson(root, junior.id)

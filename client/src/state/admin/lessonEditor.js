@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../../api/index.js'
 import { BANDS, EMPTY_GROUPS } from '../../lib/bands.js'
 import {
@@ -14,6 +15,7 @@ import { dropStatsCache } from './platformStats.js'
 
 // Редактор урока. После первого сохранения урок обновляется по savedId, а новый адрес подменяет /new.
 export function useLessonEditor(id, navigate, initialSectionId = '', initialBand = '') {
+  const location = useLocation()
   const isNew = !id
   const [title, setTitle] = useState('')
   const [titleKk, setTitleKk] = useState('')
@@ -54,7 +56,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     savedId.current = id || null
     let alive = true
     setError('')
-    setNotice('')
+    setNotice(location.state?.notice || '')
     revokeBlobs()
     api.lessonSections().then((data) => { if (alive) setSections(data.sections) }).catch((err) => { if (alive) setError(err.message) })
     if (isNew) {
@@ -96,7 +98,15 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       setReady(true)
     }).catch((err) => { if (alive) setError(err.message) })
     return () => { alive = false }
+    // Сообщение после сохранения читается один раз. Сброс history state не должен
+    // заново грузить урок и стирать его.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, isNew, initialSectionId, initialBand, revokeBlobs])
+
+  useEffect(() => {
+    if (!location.state?.notice) return
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+  }, [location.pathname, location.search, location.state?.notice, navigate])
 
   useEffect(() => () => {
     revokeBlobs()
@@ -306,9 +316,14 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
           kk: packFromServer(latest.id, 'kk', latest.packs.kk, stamp),
         })
       }
+      if (lesson.extraGroups?.length) await api.copyLessonGroups(lesson.id, lesson.extraGroups)
+      if (latest?.groups) setGroups({ ...EMPTY_GROUPS, ...latest.groups })
       dropStatsCache()
-      setNotice('Урок сохранён')
-      if (isNew) navigate(`/admin/materials/${lesson.id}`, { replace: true })
+      const message = (lesson.extraGroups?.length || 0) > 0
+        ? `Создано отдельных уроков: ${1 + lesson.extraGroups.length}`
+        : 'Урок сохранён'
+      if (isNew) navigate(`/admin/materials/${lesson.id}`, { replace: true, state: { notice: message } })
+      else setNotice(message)
     } catch (err) {
       setError(err.message)
     } finally {

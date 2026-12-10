@@ -119,6 +119,25 @@ export async function findLesson(id) {
   return db.get('SELECT * FROM lessons WHERE id = ?', id)
 }
 
+export async function listMultiGroupLessonIds() {
+  return db.all(
+    `SELECT id, grades_1_4, grades_5_9, grades_10_11, students
+     FROM lessons
+     WHERE (CASE WHEN grades_1_4 <> 0 THEN 1 ELSE 0 END
+           + CASE WHEN grades_5_9 <> 0 THEN 1 ELSE 0 END
+           + CASE WHEN grades_10_11 <> 0 THEN 1 ELSE 0 END
+           + CASE WHEN students <> 0 THEN 1 ELSE 0 END) > 1`,
+  )
+}
+
+export async function setLessonGroups(id, groups) {
+  await db.run(
+    'UPDATE lessons SET grades_1_4 = ?, grades_5_9 = ?, grades_10_11 = ?, students = ? WHERE id = ?',
+    ...groupNumbers(groups),
+    id,
+  )
+}
+
 export async function findLessonGroups(id) {
   return db.get('SELECT grades_1_4, grades_5_9, grades_10_11, students FROM lessons WHERE id = ?', id)
 }

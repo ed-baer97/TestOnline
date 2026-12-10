@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAdminProfile, useDashboard } from '../../state/admin/overview.js'
 import { AdminFrame } from '../../components/layout/AdminFrame.jsx'
 import { Classes } from './ClassesPanel.jsx'
@@ -31,8 +31,7 @@ function navGroupsFor(role, t) {
       {
         label: t('Структура и доступ'),
         items: [
-          item('/admin/regions', 'Регионы'),
-          item('/admin/staff', 'Админы'),
+          item('/admin/regions', 'Регионы и админы'),
           item('/admin/learners', 'Тестируемые'),
         ],
       },
@@ -68,6 +67,20 @@ function navGroupsFor(role, t) {
       items: [item('/admin/classes', 'Классы'), item('/admin/learners', 'Тестируемые')],
     },
   ]
+}
+
+function RegionsAndAdmins() {
+  return (
+    <>
+      <Regions />
+      <RegionalStaff />
+    </>
+  )
+}
+
+function StaffRedirect() {
+  const location = useLocation()
+  return <Navigate to={{ pathname: '/admin/regions', search: location.search, hash: '#admins' }} replace />
 }
 
 function Overview() {
@@ -107,8 +120,8 @@ export default function Admin({ onLogout }) {
             <Route path="quizzes/:id/stats/:resultId" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
             <Route path="quizzes/:id/stats" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
             <Route path="quizzes/:id" element={<MaterialQuizEditor />} />
-            <Route path="regions" element={<Regions />} />
-            <Route path="staff" element={<RegionalStaff />} />
+            <Route path="regions" element={<RegionsAndAdmins />} />
+            <Route path="staff" element={<StaffRedirect />} />
             <Route path="learners" element={<Learners isSuper />} />
           </>
         )}

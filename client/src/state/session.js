@@ -113,18 +113,19 @@ export function useLogin(navigate) {
 
 export function useRegister(navigate) {
   const ctx = useContext(SessionContext)
-  const [roles, setRoles] = useState([{ id: 'org', label: 'Директор школы' }])
+  const [roles, setRoles] = useState([{ id: 'learner', label: 'Учащийся' }])
   const [regions, setRegions] = useState([])
   const [allDistricts, setAllDistricts] = useState([])
   const [allOrganizations, setAllOrganizations] = useState([])
   const [loaded, setLoaded] = useState(false)
-  const [role, setRole] = useState('org')
+  const [role, setRole] = useState('learner')
   const [regionId, setRegionId] = useState('')
   const [districtId, setDistrictId] = useState('')
   const [organizationId, setOrganizationId] = useState('')
+  const [grade, setGrade] = useState('')
+  const [liter, setLiter] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
-  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
@@ -146,7 +147,7 @@ export function useRegister(navigate) {
     }
     api.registerOptions().then((data) => {
       if (!alive) return
-      const nextRoles = data.roles?.length ? data.roles : [{ id: 'org', label: 'Директор школы' }]
+      const nextRoles = data.roles?.length ? data.roles : [{ id: 'learner', label: 'Учащийся' }]
       const nextRegions = data.regions || []
       const nextDistricts = data.districts || []
       const nextOrgs = data.organizations || []
@@ -195,7 +196,7 @@ export function useRegister(navigate) {
     setError('')
     setPending(true)
     try {
-      const data = await api.register({ role, organizationId, firstName, lastName, email, password })
+      const data = await api.register({ role, organizationId, firstName, lastName, grade: Number(grade), liter, password })
       dropResource()
       registeredRef.current = true
       setCreated(data)
@@ -206,10 +207,14 @@ export function useRegister(navigate) {
     }
   }
 
-  function enterCabinet() {
+  async function enterCabinet() {
     if (!created) return
-    if (created.pending) navigate('/login', { replace: true })
-    else navigate(homeFor(created.role), { replace: true })
+    if (created.pending) {
+      navigate('/login', { replace: true })
+      return
+    }
+    await ctx?.refresh?.()
+    navigate(homeFor(created.role), { replace: true })
   }
 
   return {
@@ -226,12 +231,14 @@ export function useRegister(navigate) {
     changeDistrict,
     organizationId,
     setOrganizationId,
+    grade,
+    setGrade,
+    liter,
+    setLiter,
     firstName,
     setFirstName,
     lastName,
     setLastName,
-    email,
-    setEmail,
     password,
     setPassword,
     error,

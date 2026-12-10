@@ -22,7 +22,7 @@ const FEATURES = [
 ]
 
 const STEPS = [
-  { title: 'Получаешь логин', text: 'Его выдаёт учитель или администратор школы.' },
+  { title: 'Получаешь логин', text: 'При регистрации он создаётся из фамилии и имени. Учитель тоже может выдать логин.' },
   { title: 'Смотришь урок', text: 'Слайды или короткое видео, минут на десять.' },
   { title: 'Отвечаешь на вопросы', text: 'Сразу видно, где ошибся. Результат сохраняется.' },
 ]
@@ -137,9 +137,12 @@ export default function Home() {
         <section className="landing-close">
           <div>
             <h2>{t('Попробуй первый урок')}</h2>
-            <p className="muted">{t('Логин и пароль выдаёт учитель или администратор школы.')}</p>
+            <p className="muted">{t('Зарегистрируйся сам или войди с логином, который выдал учитель.')}</p>
           </div>
-          <Link className="primary" to={cabinetTo || '/login'}>{t(cabinetTo ? 'Перейти в кабинет' : 'Войти')}</Link>
+          <div className="home-actions">
+            {!cabinetTo && <Link className="ghost" to="/register">{t('Регистрация')}</Link>}
+            <Link className="primary" to={cabinetTo || '/login'}>{t(cabinetTo ? 'Перейти в кабинет' : 'Войти')}</Link>
+          </div>
         </section>
       </main>
     </div>

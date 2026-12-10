@@ -5,6 +5,7 @@ export const lessonsApi = {
   lesson: (id, lang) => request(`/api/lessons/${id}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`),
   checkLesson: (id, answers, lang) => request(`/api/lessons/${id}/check`, { method: 'POST', body: JSON.stringify(lang ? { answers, lang } : { answers }) }),
   createLesson: (body) => request('/api/admin/lessons', { method: 'POST', body: JSON.stringify(body) }),
+  copyLessonGroups: (id, groups) => request(`/api/admin/lessons/${id}/copies`, { method: 'POST', body: JSON.stringify({ groups }) }),
   updateLesson: (id, body) => request(`/api/admin/lessons/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   uploadLessonVideo: (id, file, onProgress, lang = 'ru') => {
     const chosen = lang === 'kk' ? 'kk' : 'ru'

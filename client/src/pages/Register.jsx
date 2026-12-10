@@ -16,6 +16,10 @@ export default function Register() {
     organizations,
     role,
     setRole,
+    grade,
+    setGrade,
+    liter,
+    setLiter,
     regionId,
     changeRegion,
     districtId,
@@ -26,8 +30,6 @@ export default function Register() {
     setFirstName,
     lastName,
     setLastName,
-    email,
-    setEmail,
     password,
     setPassword,
     error,
@@ -63,6 +65,7 @@ export default function Register() {
               ? 'Сохраните логин. Доступ к кабинету откроется после подтверждения заявки администратором области.'
               : 'Сохраните логин — он понадобится для входа в кабинет.')}
           </p>
+          {created.classLabel && <p>{t('Ваш класс')}: <strong>{t(created.classLabel)}</strong></p>}
           <div className="register-login-box">
             <div>
               <span className="muted">{t('Ваш логин')}</span>
@@ -88,14 +91,32 @@ export default function Register() {
           <EnvControls />
         </div>
         <h1>{t('Регистрация')}</h1>
-        <p className="muted">{t('Логин создастся автоматически из имени и фамилии.')}</p>
+        <p className="muted">{t('Укажите фамилию и имя, школу, класс и литер. Логин создастся автоматически.')}</p>
+        {roles.length > 1 && (
+          <label>
+            {t('Роль')}
+            <select value={role} onChange={(event) => setRole(event.target.value)}>
+              {roles.map((item) => (
+                <option key={item.id} value={item.id}>{t(item.label)}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
-          {t('Роль')}
-          <select value={role} onChange={(event) => setRole(event.target.value)}>
-            {roles.map((item) => (
-              <option key={item.id} value={item.id}>{t(item.label)}</option>
-            ))}
-          </select>
+          {t('Фамилия')}
+          <input
+            autoComplete="family-name"
+            value={lastName}
+            onChange={(event) => setLastName(event.target.value)}
+          />
+        </label>
+        <label>
+          {t('Имя')}
+          <input
+            autoComplete="given-name"
+            value={firstName}
+            onChange={(event) => setFirstName(event.target.value)}
+          />
         </label>
         <label>
           {t('Регион')}
@@ -130,30 +151,22 @@ export default function Register() {
           <p className="muted">{t('Пока нет доступных школ для регистрации. Обратитесь к администратору.')}</p>
         )}
         <label>
-          {t('Имя')}
-          <input
-            autoComplete="given-name"
-            value={firstName}
-            onChange={(event) => setFirstName(event.target.value)}
-          />
+          {t('Класс')}
+          <select value={grade} onChange={(event) => setGrade(event.target.value)}>
+            <option value="">{t('Выберите класс')}</option>
+            {Array.from({ length: 11 }, (_, index) => index + 1).map((item) => (
+              <option key={item} value={item}>{t('{n} класс', { n: item })}</option>
+            ))}
+          </select>
         </label>
         <label>
-          {t('Фамилия')}
+          {t('Литер')}
           <input
-            autoComplete="family-name"
-            value={lastName}
-            onChange={(event) => setLastName(event.target.value)}
-          />
-        </label>
-        <label>
-          {t('Почта')}
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            placeholder="name@example.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            value={liter}
+            maxLength={3}
+            placeholder={t('Например, а')}
+            autoCapitalize="off"
+            onChange={(event) => setLiter(event.target.value)}
           />
         </label>
         <label>
@@ -167,7 +180,7 @@ export default function Register() {
           />
         </label>
         {error && <p className="form-error">{t(error)}</p>}
-        <button className="primary" type="submit" disabled={pending || !organizationId}>
+        <button className="primary" type="submit" disabled={pending || !organizationId || !grade || !liter.trim()}>
           {t(pending ? 'Регистрация…' : 'Зарегистрироваться')}
         </button>
         <Link className="text-link" to="/login">{t('Уже есть аккаунт? Войти')}</Link>

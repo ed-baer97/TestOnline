@@ -68,7 +68,7 @@ export function Regions() {
               key: 'admins',
               label: 'Админов',
               num: true,
-              render: (region) => <Link to={`/admin/staff?regionId=${region.id}`}>{region.admins}</Link>,
+              render: (region) => <Link to={`/admin/regions?regionId=${region.id}#admins`}>{region.admins}</Link>,
             },
             {
               key: 'learners',
@@ -171,7 +171,7 @@ export function RegionalStaff() {
   }
 
   return (
-    <section className="stack">
+    <section className="stack" id="admins">
       <PageHeader
         title={t('Админы областей')}
         actions={(

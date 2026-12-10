@@ -5,6 +5,7 @@ import {
   MAX_VIDEO,
   assignLessonSection,
   checkLesson,
+  copyLessonForGroups,
   createLesson,
   createLessonSection,
   deleteLesson,
@@ -136,6 +137,9 @@ export function registerLessonRoutes(app) {
   }))
   app.post('/api/admin/lessons', guard, largeLessonJson, route(async (req, res) => {
     res.status(201).json(await createLesson(req.user, req.body || {}))
+  }))
+  app.post('/api/admin/lessons/:id/copies', guard, route(async (req, res) => {
+    res.status(201).json({ lessons: await copyLessonForGroups(req.user, req.params.id, req.body?.groups) })
   }))
   app.patch('/api/admin/lessons/:id', guard, largeLessonJson, route(async (req, res) => {
     res.json(await updateLesson(req.user, req.params.id, req.body || {}))

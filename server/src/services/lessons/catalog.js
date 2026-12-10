@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 import { assertRole } from '../../domain/access.js'
 import { fail } from '../../domain/errors.js'
 import {
@@ -16,14 +17,15 @@ import {
   readLang,
   readLessonGroups,
 } from '../../domain/lesson.js'
-import { groupsFromRow } from '../../domain/structure.js'
+import { GROUP_KEYS, groupsFromRow, onlyGroup, selectedGroupKeys } from '../../domain/structure.js'
 import { cleanText, optionalLabel } from '../../domain/text.js'
+import { ensureMediaDir } from '../../infrastructure/mediaStorage.js'
 import * as lessonAttemptsRepo from '../../repositories/lessonAttempts.js'
 import * as lessonFilesRepo from '../../repositories/lessonFiles.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import { attemptLimit, canSee, learnerBand, mustLesson, orgBands } from './access.js'
 import { attemptsOf, presentAttempt } from './attempts.js'
-import { claimImportedFile, clearFileCache, dropFiles, dropLessonFiles, fileUrl, removeVideoFile, storeFile } from './files.js'
+import { claimImportedFile, clearFileCache, dropFiles, dropLessonFiles, filePath, fileUrl, mediaPath, removeVideoFile, storeFile } from './files.js'
 import { detachLesson, placeLesson, requireSection, sectionBrief, sectionBriefs } from './sections.js'
 
 function summary(row, best, section = null) {
@@ -266,15 +268,134 @@ async function saveLesson(id, input, seedKey) {
   return getLesson({ role: 'super' }, id)
 }
 
+function groupPlan(input, currentRow = null) {
+  const keys = selectedGroupKeys(readLessonGroups(input))
+  const currentKeys = currentRow ? GROUP_KEYS.filter((key) => currentRow[key]) : []
+  const primary = currentKeys.find((key) => keys.includes(key)) || keys[0]
+  return { primary, extraGroups: keys.filter((key) => key !== primary) }
+}
+
+function withExtraGroups(lesson, extraGroups) {
+  return extraGroups.length ? { ...lesson, extraGroups } : lesson
+}
+
+async function copySlideFile(fileId, lessonId) {
+  if (!fileId) return ''
+  const meta = await lessonFilesRepo.findLessonFile(fileId)
+  if (!meta) return ''
+  let bytes
+  try {
+    bytes = await fs.promises.readFile(filePath(fileId))
+  } catch (error) {
+    if (error.code === 'ENOENT') return ''
+    throw error
+  }
+  return storeFile(lessonId, meta.mime, bytes)
+}
+
+async function rewriteSlides(raw, lessonId) {
+  const slides = []
+  for (const slide of parseLessonList(raw)) {
+    const copy = { ...slide }
+    delete copy.imageUrl
+    delete copy.dataUrl
+    if (copy.fileId) copy.fileId = await copySlideFile(copy.fileId, lessonId)
+    if (copy.imageFileId) copy.imageFileId = await copySlideFile(copy.imageFileId, lessonId)
+    slides.push(copy)
+  }
+  return slides
+}
+
+async function copyVideoFile(fromId, toId, lang) {
+  try {
+    await fs.promises.copyFile(mediaPath(fromId, lang), mediaPath(toId, lang))
+    return true
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+// Копия урока принадлежит одной группе: свои картинки и свой видеофайл.
+export async function copyLessonForGroups(actor, sourceId, groupKeys, { seedPrefix = '' } = {}) {
+  assertRole(actor, 'super')
+  const source = await mustLesson(sourceId)
+  const owned = GROUP_KEYS.filter((key) => source[key])
+  const keys = []
+  for (const key of Array.isArray(groupKeys) ? groupKeys : []) {
+    if (!GROUP_KEYS.includes(key) || keys.includes(key)) continue
+    if (owned.length === 1 && key === owned[0]) continue
+    keys.push(key)
+  }
+  if (!keys.length) return []
+  const section = await sectionBrief(sourceId)
+  await ensureMediaDir()
+  const created = []
+  for (const key of keys) {
+    const seedKey = seedPrefix ? `${seedPrefix}:${key}` : null
+    if (seedKey) {
+      const existing = await lessonsRepo.findSeededLesson(seedKey)
+      if (existing) {
+        created.push(await getLesson({ role: 'super' }, existing.id))
+        continue
+      }
+    }
+    const id = crypto.randomUUID()
+    const now = new Date().toISOString()
+    await lessonsRepo.insertLesson({
+      id,
+      title: source.title,
+      titleKk: source.title_kk || '',
+      seedKey,
+      groups: onlyGroup(key),
+      format: lessonFormat(source),
+      slides: await rewriteSlides(source.slides, id),
+      questions: parseLessonList(source.questions),
+      slidesKk: await rewriteSlides(source.slides_kk, id),
+      questionsKk: parseLessonList(source.questions_kk),
+      sortOrder: await lessonsRepo.nextLessonSortOrder(),
+      createdAt: now,
+      updatedAt: now,
+    })
+    if (source.video_mime && await copyVideoFile(sourceId, id, 'ru')) {
+      await lessonsRepo.setLessonVideo(id, 'ru', { mime: source.video_mime, name: source.video_name || 'video', updatedAt: now })
+    }
+    if (source.video_mime_kk && await copyVideoFile(sourceId, id, 'kk')) {
+      await lessonsRepo.setLessonVideo(id, 'kk', { mime: source.video_mime_kk, name: source.video_name_kk || 'video', updatedAt: now })
+    }
+    if (section?.id) await placeLesson(id, section.id)
+    created.push(await getLesson({ role: 'super' }, id))
+  }
+  clearFileCache()
+  return created
+}
+
+// Старые уроки с несколькими группами разрезаются один раз: у каждой группы своя копия.
+export async function splitSharedLessons() {
+  const rows = await lessonsRepo.listMultiGroupLessonIds()
+  for (const row of rows) {
+    const keys = GROUP_KEYS.filter((key) => row[key])
+    const [keep, ...rest] = keys
+    if (!keep || !rest.length) continue
+    await copyLessonForGroups({ role: 'super' }, row.id, rest, { seedPrefix: `split:${row.id}` })
+    await lessonsRepo.setLessonGroups(row.id, onlyGroup(keep))
+  }
+  return rows.length
+}
+
 export async function createLesson(actor, input) {
   assertRole(actor, 'super')
-  return saveLesson(crypto.randomUUID(), input)
+  const { primary, extraGroups } = groupPlan(input)
+  const lesson = await saveLesson(crypto.randomUUID(), { ...input, groups: onlyGroup(primary) })
+  return withExtraGroups(lesson, extraGroups)
 }
 
 export async function updateLesson(actor, id, input) {
   assertRole(actor, 'super')
-  await mustLesson(id)
-  return saveLesson(id, input)
+  const current = await mustLesson(id)
+  const { primary, extraGroups } = groupPlan(input, current)
+  const lesson = await saveLesson(id, { ...input, groups: onlyGroup(primary) })
+  return withExtraGroups(lesson, extraGroups)
 }
 
 export async function deleteLesson(actor, id) {

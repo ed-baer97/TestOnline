@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { allocateUniqueLogin, loginBaseFromName, normalizeAccount, normalizeEmail, readPassword } from '../domain/accounts.js'
+import { allocateUniqueLogin, loginBaseFromName, normalizeAccount, readPassword } from '../domain/accounts.js'
 import { fail } from '../domain/errors.js'
 import { classCaption } from '../domain/structure.js'
 import { cleanLabel, cleanText } from '../domain/text.js'
@@ -13,6 +13,7 @@ import * as quizzesRepo from '../repositories/quizzes.js'
 import * as regionsRepo from '../repositories/regions.js'
 import * as resultsRepo from '../repositories/results.js'
 import * as usersRepo from '../repositories/users.js'
+import { ensureGradeClass } from './enrollment.js'
 import { addDemoQuiz } from './quizzes.js'
 
 // Ведущих заводят из кода (тесты, старые базы): HTTP-маршрута регистрации нет.
@@ -151,7 +152,8 @@ export async function registrationOptions() {
     organizationsRepo.listAllOrganizations(),
   ])
   return {
-    roles: [{ id: 'org', label: 'Директор школы' }],
+    roles: [{ id: 'learner', label: 'Учащийся' }],
+    grades: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
     regions: regions
       .map((r) => ({ id: r.id, name: r.name, nameKk: r.nameKk || '' }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
@@ -191,20 +193,19 @@ export async function allocateAccountWithRetry(base, insertAttempt, initialTaken
 }
 
 export async function registerAccount(input) {
-  const role = cleanText(input?.role ?? 'org')
-  if (role !== 'org') fail('Сейчас доступна регистрация только для роли «Директор школы»')
+  const role = cleanText(input?.role ?? 'learner')
+  if (role !== 'learner') fail('Сейчас доступна регистрация только для учащихся')
   const firstName = cleanLabel(input?.firstName, 2, 40, 'Имя')
   const lastName = cleanLabel(input?.lastName, 2, 40, 'Фамилия')
-  const email = normalizeEmail(input?.email)
   const password = String(input?.password ?? '')
   if (password.length < 6 || password.length > 72) fail('Пароль от 6 до 72 символов')
   const organizationId = typeof input?.organizationId === 'string' ? input.organizationId.trim() : ''
   if (!organizationId) fail('Выберите организацию')
   const org = await organizationsRepo.findOrganization(organizationId)
   if (!org) fail('Организация не найдена', 404)
-  if (await usersRepo.findByEmail(email)) fail('Эта почта уже зарегистрирована', 409)
+  const klass = await ensureGradeClass(org.id, input?.grade, input?.liter)
 
-  const displayName = `${firstName} ${lastName}`
+  const displayName = `${lastName} ${firstName}`
   const base = loginBaseFromName(displayName)
   const passwordHash = await hashPassword(password)
   const createdAt = new Date().toISOString()
@@ -212,25 +213,19 @@ export async function registerAccount(input) {
   try {
     return await allocateAccountWithRetry(base, async (login) => {
       const id = crypto.randomUUID()
-      try {
-        await usersRepo.insertUser({
-          id,
-          login,
-          passwordHash,
-          createdAt,
-          role: 'org',
-          displayName,
-          regionId: null,
-          organizationId: org.id,
-          classId: null,
-          email,
-          status: 'pending',
-        })
-        return { user: await profile(id), pending: true }
-      } catch (error) {
-        if (usersRepo.isEmailTaken(error)) fail('Эта почта уже зарегистрирована', 409)
-        throw error
-      }
+      await usersRepo.insertUser({
+        id,
+        login,
+        passwordHash,
+        createdAt,
+        role: 'learner',
+        displayName,
+        regionId: null,
+        organizationId: org.id,
+        classId: klass.id,
+        status: 'active',
+      })
+      return { user: await profile(id), passwordHash }
     })
   } catch (error) {
     if (usersRepo.isLoginTaken(error)) fail('Не удалось подобрать свободный логин. Попробуйте снова', 409)

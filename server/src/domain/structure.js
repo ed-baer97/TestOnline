@@ -39,6 +39,17 @@ export function bandForGrade(grade) {
   return BANDS.find((band) => band.grades.includes(grade)) || null
 }
 
+export function onlyGroup(key) {
+  if (!GROUP_KEYS.includes(key)) fail('Отметьте хотя бы одну группу')
+  const groups = {}
+  for (const item of GROUP_KEYS) groups[item] = item === key
+  return groups
+}
+
+export function selectedGroupKeys(groups) {
+  return GROUP_KEYS.filter((key) => Boolean(groups?.[key]))
+}
+
 // «5а · 5 класс» или «ИС-21 · 1 курс». Принимает строку из базы или уже собранный класс.
 export function classCaption(row) {
   if (!row) return null

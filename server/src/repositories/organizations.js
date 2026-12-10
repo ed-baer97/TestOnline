@@ -1,4 +1,4 @@
-import { groupNumbers, groupsFromRow } from '../domain/structure.js'
+import { GROUP_KEYS, groupNumbers, groupsFromRow } from '../domain/structure.js'
 import { db } from '../infrastructure/db/index.js'
 import { count } from './sql.js'
 
@@ -76,6 +76,11 @@ export async function insertOrganization({ id, regionId, name, nameKk = '', dist
     ...groupNumbers(groups),
     createdAt,
   )
+}
+
+export async function enableOrganizationGroup(id, groupKey) {
+  if (!GROUP_KEYS.includes(groupKey)) throw new Error('Неизвестная группа')
+  await db.run(`UPDATE organizations SET ${groupKey} = 1 WHERE id = ?`, id)
 }
 
 export async function updateOrganization(id, { name, nameKk = '', districtId = null, groups }) {

@@ -311,7 +311,7 @@ test('ограничение неудачных попыток входа: ло�
   assert.equal(afterReset.status, 401)
 })
 
-test('регистрация директора школы: варианты, автологин, вход и проверки', async (t) => {
+test('регистрация учащегося: класс, литер без учёта регистра и вход', async (t) => {
   const server = await startServer()
   t.after(() => server.close())
   const { base } = server
@@ -341,104 +341,100 @@ test('регистрация директора школы: варианты, а
 
   const options = await call(base, '/api/register/options')
   assert.equal(options.status, 200)
-  assert.deepEqual(options.body.roles, [{ id: 'org', label: 'Директор школы' }])
+  assert.deepEqual(options.body.roles, [{ id: 'learner', label: 'Учащийся' }])
+  assert.deepEqual(options.body.grades, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   assert.ok(options.body.regions.some((item) => item.id === region.id))
   assert.ok(options.body.districts.some((item) => item.id === district.id))
   assert.ok(options.body.organizations.some((item) => item.id === school.id))
 
-  const missingEmail = await call(base, '/api/register', {
+  const missingGrade = await call(base, '/api/register', {
     method: 'POST',
-    json: { role: 'org', organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', password: 'secret1' },
+    json: { organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', liter: 'а', password: 'secret1' },
   })
-  assert.equal(missingEmail.status, 400)
-  assert.equal(missingEmail.body.error, 'Укажите корректную почту')
+  assert.equal(missingGrade.status, 400)
+  assert.equal(missingGrade.body.error, 'Выберите класс от 1 до 11')
 
-  const badEmail = await call(base, '/api/register', {
+  const badLiter = await call(base, '/api/register', {
     method: 'POST',
-    json: { role: 'org', organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', email: 'bad-email', password: 'secret1' },
+    json: { organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', grade: 11, liter: '11', password: 'secret1' },
   })
-  assert.equal(badEmail.status, 400)
-  assert.equal(badEmail.body.error, 'Укажите корректную почту')
+  assert.equal(badLiter.status, 400)
+  assert.equal(badLiter.body.error, 'Литер: от 1 до 3 букв')
 
   const badRole = await call(base, '/api/register', {
     method: 'POST',
-    json: { role: 'super', organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', email: 'ivan@school.kz', password: 'secret1' },
+    json: { role: 'super', organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', grade: 11, liter: 'а', password: 'secret1' },
   })
   assert.equal(badRole.status, 400)
-  assert.equal(badRole.body.error, 'Сейчас доступна регистрация только для роли «Директор школы»')
+  assert.equal(badRole.body.error, 'Сейчас доступна регистрация только для учащихся')
 
   const badPass = await call(base, '/api/register', {
     method: 'POST',
-    json: { role: 'org', organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', email: 'ivan@school.kz', password: '123' },
+    json: { organizationId: school.id, firstName: 'Иван', lastName: 'Иванов', grade: 11, liter: 'а', password: '123' },
   })
   assert.equal(badPass.status, 400)
 
   const missingOrg = await call(base, '/api/register', {
     method: 'POST',
-    json: { role: 'org', organizationId: 'missing', firstName: 'Иван', lastName: 'Иванов', email: 'ivan@school.kz', password: 'secret1' },
+    json: { organizationId: 'missing', firstName: 'Иван', lastName: 'Иванов', grade: 11, liter: 'а', password: 'secret1' },
   })
   assert.equal(missingOrg.status, 404)
 
   const first = await call(base, '/api/register', {
     method: 'POST',
-    json: { role: 'org', organizationId: school.id, firstName: 'Арман', lastName: 'Сериков', email: 'Arman@School.KZ', password: 'secret1' },
+    json: { organizationId: school.id, firstName: 'Арман', lastName: 'Сериков', grade: 11, liter: 'А', password: 'secret1' },
   })
   assert.equal(first.status, 201)
   assert.equal(first.body.ok, true)
-  assert.equal(first.body.pending, true)
-  assert.equal(first.body.role, 'org')
-  assert.equal(first.body.login, 'arman.serikov')
-  assert.equal(first.body.email, 'arman@school.kz')
-  assert.equal(first.body.displayName, 'Арман Сериков')
-  assert.equal(first.headers.get('set-cookie'), null)
+  assert.equal(first.body.role, 'learner')
+  assert.equal(first.body.login, 'serikov.arman')
+  assert.equal(first.body.displayName, 'Сериков Арман')
+  assert.equal(first.body.classLabel, '11а · 11 класс')
+  assert.ok(first.headers.get('set-cookie'))
+  const firstCookie = first.headers.get('set-cookie').split(';')[0]
+  const me = await call(base, '/api/me', { cookie: firstCookie })
+  assert.equal(me.body.role, 'learner')
+  assert.equal(me.body.organizationId, school.id)
+  assert.equal(me.body.classId, first.body.classId)
+  assert.equal(me.body.classLabel, '11а · 11 класс')
 
-  const pendingLogin = await call(base, '/api/login', {
+  const sameClass = await call(base, '/api/register', {
     method: 'POST',
-    json: { login: 'arman.serikov', password: 'secret1' },
+    json: { organizationId: school.id, firstName: 'Данияр', lastName: 'Сериков', grade: 11, liter: 'а', password: 'secret2' },
   })
-  assert.equal(pendingLogin.status, 403)
-  assert.equal(pendingLogin.body.error, 'Заявка ожидает подтверждения администратором')
+  assert.equal(sameClass.status, 201)
+  assert.equal(sameClass.body.login, 'serikov.daniyar')
+  assert.equal(sameClass.body.classId, first.body.classId)
 
-  const pendingList = await call(base, '/api/admin/org-requests', { cookie: regCookie })
-  assert.equal(pendingList.status, 200)
-  assert.equal(pendingList.body.requests.length, 1)
-  const reqId = pendingList.body.requests[0].id
+  const otherLiter = await call(base, '/api/register', {
+    method: 'POST',
+    json: { organizationId: school.id, firstName: 'Алия', lastName: 'Нурова', grade: 11, liter: ' Б ', password: 'secret2' },
+  })
+  assert.equal(otherLiter.status, 201)
+  assert.notEqual(otherLiter.body.classId, first.body.classId)
+  assert.equal(otherLiter.body.classLabel, '11б · 11 класс')
 
-  const approved = await call(base, `/api/admin/org-requests/${reqId}/approve`, { method: 'POST', cookie: regCookie })
-  assert.equal(approved.status, 200)
+  const spaced = (await call(base, '/api/admin/classes', {
+    method: 'POST',
+    cookie: root,
+    json: { organizationId: school.id, grade: 11, name: '11 В' },
+  })).body
+  const joined = await call(base, '/api/register', {
+    method: 'POST',
+    json: { organizationId: school.id, firstName: 'Ерлан', lastName: 'Касымов', grade: 11, liter: 'в', password: 'secret2' },
+  })
+  assert.equal(joined.status, 201)
+  assert.equal(joined.body.classId, spaced.id)
+
+  const orgs = await call(base, '/api/admin/organizations', { cookie: regCookie })
+  const updated = orgs.body.organizations.find((item) => item.id === school.id)
+  assert.equal(updated.groups.grades_10_11, true)
+  assert.equal(updated.groups.grades_5_9, true)
 
   const loginByLogin = await call(base, '/api/login', {
     method: 'POST',
-    json: { login: 'arman.serikov', password: 'secret1' },
+    json: { login: 'serikov.arman', password: 'secret1' },
   })
   assert.equal(loginByLogin.status, 200)
-  const cookie = loginByLogin.headers.get('set-cookie').split(';')[0]
-  assert.equal((await call(base, '/api/admin/dashboard', { cookie })).status, 200)
-  const me = await call(base, '/api/me', { cookie })
-  assert.equal(me.body.organizationId, school.id)
-  assert.equal(me.body.email, 'arman@school.kz')
-
-  const loginByEmail = await call(base, '/api/login', {
-    method: 'POST',
-    json: { login: 'ARMAN@school.kz', password: 'secret1' },
-  })
-  assert.equal(loginByEmail.status, 200)
-  assert.equal(loginByEmail.body.login, 'arman.serikov')
-
-  const dupEmail = await call(base, '/api/register', {
-    method: 'POST',
-    json: { role: 'org', organizationId: school.id, firstName: 'Другой', lastName: 'Директор', email: 'arman@SCHOOL.kz', password: 'secret2' },
-  })
-  assert.equal(dupEmail.status, 409)
-  assert.equal(dupEmail.body.error, 'Эта почта уже зарегистрирована')
-
-  const second = await call(base, '/api/register', {
-    method: 'POST',
-    json: { role: 'org', organizationId: school.id, firstName: 'Арман', lastName: 'Сериков', email: 'arman2@school.kz', password: 'secret2' },
-  })
-  assert.equal(second.status, 201)
-  assert.equal(second.body.login, 'arman.serikov2')
-  const secondList = await call(base, '/api/admin/org-requests', { cookie: regCookie })
-  assert.equal(secondList.body.requests.length, 1)
-  assert.equal((await call(base, `/api/admin/org-requests/${secondList.body.requests[0].id}`, { method: 'DELETE', cookie: regCookie })).status, 200)
+  assert.equal(loginByLogin.body.role, 'learner')
 })

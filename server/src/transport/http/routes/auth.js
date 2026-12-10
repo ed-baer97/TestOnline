@@ -30,6 +30,8 @@ function sendSession(res, user, passwordHash, status = 200) {
     ...(user.email ? { email: user.email } : {}),
     role: user.role || 'host',
     displayName: user.displayName || user.login,
+    ...(user.classLabel ? { classLabel: user.classLabel } : {}),
+    ...(user.classId ? { classId: user.classId } : {}),
   })
 }
 
@@ -95,14 +97,7 @@ export function registerAuthRoutes(app) {
       return
     }
     registerIpLimiter.hit(ip)
-    const { user } = await registerAccount(req.body || {})
-    res.status(201).json({
-      ok: true,
-      pending: true,
-      login: user.login,
-      ...(user.email ? { email: user.email } : {}),
-      role: user.role || 'org',
-      displayName: user.displayName || user.login,
-    })
+    const { user, passwordHash } = await registerAccount(req.body || {})
+    sendSession(res, user, passwordHash, 201)
   }))
 }

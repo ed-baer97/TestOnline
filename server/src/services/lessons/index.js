@@ -1,6 +1,6 @@
 // Уроки: суперглавный готовит презентации и видео с тестом, тестируемые проходят их по своей группе.
 export { checkLesson } from './attempts.js'
-export { createLesson, deleteLesson, getLesson, listLessons, updateLesson } from './catalog.js'
+export { copyLessonForGroups, createLesson, deleteLesson, getLesson, listLessons, splitSharedLessons, updateLesson } from './catalog.js'
 export {
   assignLessonSection,
   createLessonSection,

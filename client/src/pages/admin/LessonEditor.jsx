@@ -255,6 +255,7 @@ export function LessonEditor() {
               <div className="stack">
                 <span className="muted">{t('Показывать классам')}</span>
                 <GroupChecks groups={groups} onChange={setGroups} />
+                <p className="muted">{t('Для каждой отмеченной группы создаётся отдельный урок. Если для группы урока нет, материал ей не показывается.')}</p>
               </div>
               <div className="stack">
                 <span className="muted">{t('Формат материала')}</span>
