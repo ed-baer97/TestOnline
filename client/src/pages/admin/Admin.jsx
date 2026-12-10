@@ -69,18 +69,10 @@ function navGroupsFor(role, t) {
   ]
 }
 
-function RegionsAndAdmins() {
-  return (
-    <>
-      <Regions />
-      <RegionalStaff />
-    </>
-  )
-}
-
 function StaffRedirect() {
   const location = useLocation()
-  return <Navigate to={{ pathname: '/admin/regions', search: location.search, hash: '#admins' }} replace />
+  const regionId = new URLSearchParams(location.search).get('regionId')
+  return <Navigate to={regionId ? `/admin/regions/${regionId}` : '/admin/regions'} replace />
 }
 
 function Overview() {
@@ -120,7 +112,8 @@ export default function Admin({ onLogout }) {
             <Route path="quizzes/:id/stats/:resultId" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
             <Route path="quizzes/:id/stats" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
             <Route path="quizzes/:id" element={<MaterialQuizEditor />} />
-            <Route path="regions" element={<RegionsAndAdmins />} />
+            <Route path="regions" element={<Regions />} />
+            <Route path="regions/:regionId" element={<RegionalStaff />} />
             <Route path="staff" element={<StaffRedirect />} />
             <Route path="learners" element={<Learners isSuper />} />
           </>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { Drawer } from '../../components/Drawer.jsx'
 import { PageHeader } from '../../components/kit.jsx'
 import { DataTable } from '../../components/table.jsx'
@@ -37,6 +37,7 @@ export function Regions() {
         )}
       />
       <Notice error={error} notice={notice} />
+      <p className="muted">{t('Чтобы добавить администратора, откройте регион.')}</p>
       {regions === null && !error && <p className="muted">{t('Загрузка…')}</p>}
       {regions && (
         <DataTable
@@ -51,7 +52,7 @@ export function Regions() {
               value: (region) => pick(lang, region.name, region.nameKk),
               render: (region) => (
                 <div>
-                  <span className="cell-name">{pick(lang, region.name, region.nameKk)}</span>
+                  <Link className="cell-name" to={`/admin/regions/${region.id}`}>{pick(lang, region.name, region.nameKk)}</Link>
                   {region.nameKk && region.name && region.nameKk !== region.name && (
                     <div className="muted cell-code">{lang === 'kk' ? region.name : region.nameKk}</div>
                   )}
@@ -68,7 +69,7 @@ export function Regions() {
               key: 'admins',
               label: 'Админов',
               num: true,
-              render: (region) => <Link to={`/admin/regions?regionId=${region.id}#admins`}>{region.admins}</Link>,
+              render: (region) => <Link to={`/admin/regions/${region.id}`}>{region.admins}</Link>,
             },
             {
               key: 'learners',
@@ -144,57 +145,59 @@ export function Regions() {
 }
 
 export function RegionalStaff() {
+  const { regionId = '' } = useParams()
   const { lang, t } = useI18n()
-  const [params, setParams] = useSearchParams()
   const { admins, requests, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest } = useRegionalStaff()
   const [creating, setCreating] = useState(false)
   const [editingAdmin, setEditingAdmin] = useState(null)
-  const regionFilter = params.get('regionId') || ''
 
   useEffect(() => {
     if (notice) setCreating(false)
   }, [notice])
 
-  const regionById = useMemo(
-    () => new Map(regions.map((region) => [region.id, pick(lang, region.name, region.nameKk)])),
-    [regions, lang],
+  const region = regions.find((item) => item.id === regionId) || null
+  const regionName = region ? pick(lang, region.name, region.nameKk) : ''
+  const regionAdmins = useMemo(
+    () => (admins || []).filter((person) => person.regionId === regionId),
+    [admins, regionId],
   )
-
-  const filteredAdmins = useMemo(() => {
-    if (!admins) return []
-    if (!regionFilter) return admins
-    return admins.filter((person) => person.regionId === regionFilter)
-  }, [admins, regionFilter])
+  const regionRequests = requests.filter((item) => item.regionId === regionId)
 
   function confirmRemove(person) {
     if (window.confirm(t('Удалить администратора {name}?', { name: person.displayName }))) remove(person)
   }
 
+  if (admins && regions.length > 0 && !region) {
+    return (
+      <section className="stack">
+        <PageHeader backTo="/admin/regions" backLabel="К регионам" title={t('Регион не найден')} />
+      </section>
+    )
+  }
+
   return (
     <section className="stack" id="admins">
       <PageHeader
-        title={t('Админы областей')}
+        backTo="/admin/regions"
+        backLabel="К регионам"
+        title={regionName || t('Регион')}
+        subtitle={t('Администраторы области')}
         actions={(
-          <button className="primary" type="button" disabled={!regions.length} onClick={() => setCreating(true)}>
+          <button className="primary" type="button" disabled={!region} onClick={() => setCreating(true)}>
             {t('+ Создать администратора')}
           </button>
         )}
       />
       <Notice error={error} notice={notice} />
-      {requests.length > 0 && (
+      {regionRequests.length > 0 && (
         <DataTable
           caption="Заявки директоров"
-          rows={regionFilter ? requests.filter((item) => item.regionId === regionFilter) : requests}
+          rows={regionRequests}
           search={(person) => `${person.displayName} ${person.login} ${person.email} ${person.organizationName}`}
           columns={[
             { key: 'displayName', label: 'Имя', render: (person) => <span className="cell-name">{person.displayName}</span> },
             { key: 'login', label: 'Логин', render: (person) => <code>{person.login}</code> },
             { key: 'email', label: 'Почта' },
-            {
-              key: 'regionName',
-              label: 'Регион',
-              value: (person) => pick(lang, person.regionName, person.regionNameKk),
-            },
             {
               key: 'organizationName',
               label: 'Организация',
@@ -218,33 +221,11 @@ export function RegionalStaff() {
       {admins && (
         <DataTable
           caption="Администраторы"
-          rows={filteredAdmins}
-          search={(person) => `${person.displayName} ${person.login} ${regionById.get(person.regionId) || ''}`}
-          toolbar={regions.length > 0 ? (
-            <select
-              aria-label={t('Регион')}
-              value={regionFilter}
-              onChange={(event) => {
-                const next = new URLSearchParams(params)
-                if (event.target.value) next.set('regionId', event.target.value)
-                else next.delete('regionId')
-                setParams(next, { replace: true })
-              }}
-            >
-              <option value="">{t('Все регионы')}</option>
-              {regions.map((region) => (
-                <option key={region.id} value={region.id}>{pick(lang, region.name, region.nameKk)}</option>
-              ))}
-            </select>
-          ) : null}
+          rows={regionAdmins}
+          search={(person) => `${person.displayName} ${person.login}`}
           columns={[
             { key: 'displayName', label: 'Имя', render: (person) => <span className="cell-name">{person.displayName}</span> },
             { key: 'login', label: 'Логин', render: (person) => <code>{person.login}</code> },
-            {
-              key: 'region',
-              label: 'Регион',
-              value: (person) => regionById.get(person.regionId) || '',
-            },
             {
               key: 'actions',
               label: 'Действия',
@@ -261,7 +242,8 @@ export function RegionalStaff() {
       )}
 
       <Drawer open={creating} onClose={() => setCreating(false)} title={t('Создать администратора')}>
-        <form className="stack" onSubmit={create}>
+        <form className="stack" onSubmit={(event) => create(event, regionId)}>
+          <p className="muted">{t('Регион')}: {regionName}</p>
           <label>
             {t('Имя')}
             <input name="displayName" value={form.displayName} onChange={patch} />
@@ -281,14 +263,7 @@ export function RegionalStaff() {
             {t('Пароль')}
             <input name="password" type="password" autoComplete="new-password" value={form.password} onChange={patch} />
           </label>
-          <label>
-            {t('Регион')}
-            <select name="regionId" value={form.regionId} onChange={patch}>
-              {regions.length === 0 && <option value="">{t('Сначала создайте регион')}</option>}
-              {regions.map((region) => <option key={region.id} value={region.id}>{pick(lang, region.name, region.nameKk)}</option>)}
-            </select>
-          </label>
-          <button className="primary" type="submit" disabled={!regions.length}>{t('Создать администратора')}</button>
+          <button className="primary" type="submit" disabled={!region}>{t('Создать администратора')}</button>
         </form>
       </Drawer>
 

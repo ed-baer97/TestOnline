@@ -105,12 +105,12 @@ export function useRegionalStaff() {
     setForm((current) => ({ ...current, [name]: value }))
   }
 
-  async function create(event) {
+  async function create(event, regionId) {
     event.preventDefault()
     setError('')
     setNotice('')
     try {
-      await api.createRegionalAdmin(form)
+      await api.createRegionalAdmin({ ...form, regionId: regionId || form.regionId })
       setForm((current) => ({ ...current, displayName: '', login: '', password: '' }))
       setNotice('Администратор создан. Передайте ему логин и пароль.')
       await load()
