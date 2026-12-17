@@ -140,8 +140,8 @@ function guardRole(allowed) {
 
 export const requireHost = guardRole(['host'])
 
-// Квизы платформы создаёт администратор платформы. Ведущий по-прежнему ведёт свои.
-export const requireQuizAuthor = guardRole(['host', 'super'])
+// Квизы платформы и регионов создают суперглавный и админ региона. Ведущий по-прежнему ведёт свои.
+export const requireQuizAuthor = guardRole(['host', 'super', 'regional'])
 
 export const requireStaffOrHost = guardRole(['super', 'regional', 'org', 'host'])
 

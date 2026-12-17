@@ -1,8 +1,8 @@
 import express from 'express'
 import { sanitizeFilename } from '../../../services/excelUtils.js'
-import { createQuiz, deleteQuiz, getQuiz, listQuizzes, updateQuiz } from '../../../services/quizzes.js'
+import { createQuizForActor, deleteQuizForActor, getQuizForActor, listQuizzesForActor, updateQuizForActor } from '../../../services/quizzes.js'
 import { questionsFromXlsx, quizStatsToXlsx, quizToXlsx, templateWorkbook } from '../../../services/quizExcel.js'
-import { listResults, quizStats, statsOverview } from '../../../services/stats.js'
+import { listResults, quizStatsForActor, statsOverview } from '../../../services/stats.js'
 import { requireHost, requireQuizAuthor, route } from '../middleware.js'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -13,7 +13,7 @@ export function registerQuizRoutes(app) {
   }))
 
   app.get('/api/quizzes/:id/stats/export', requireQuizAuthor, route(async (req, res) => {
-    const stats = await quizStats(req.userId, req.params.id)
+    const stats = await quizStatsForActor(req.user, req.params.id)
     if (!stats) {
       res.status(404).json({ error: 'Квиз не найден' })
       return
@@ -27,7 +27,7 @@ export function registerQuizRoutes(app) {
   }))
 
   app.get('/api/quizzes/:id/stats', requireQuizAuthor, route(async (req, res) => {
-    const stats = await quizStats(req.userId, req.params.id)
+    const stats = await quizStatsForActor(req.user, req.params.id)
     if (!stats) {
       res.status(404).json({ error: 'Квиз не найден' })
       return
@@ -44,11 +44,11 @@ export function registerQuizRoutes(app) {
   }))
 
   app.get('/api/quizzes', requireQuizAuthor, route(async (req, res) => {
-    res.json({ quizzes: await listQuizzes(req.userId) })
+    res.json({ quizzes: await listQuizzesForActor(req.user) })
   }))
 
   app.get('/api/quizzes/:id/export', requireQuizAuthor, route(async (req, res) => {
-    const quiz = await getQuiz(req.params.id, req.userId)
+    const quiz = await getQuizForActor(req.params.id, req.user)
     if (!quiz) {
       res.status(404).json({ error: 'Квиз не найден' })
       return
@@ -62,7 +62,7 @@ export function registerQuizRoutes(app) {
   }))
 
   app.get('/api/quizzes/:id', requireQuizAuthor, route(async (req, res) => {
-    const quiz = await getQuiz(req.params.id, req.userId)
+    const quiz = await getQuizForActor(req.params.id, req.user)
     if (!quiz) {
       res.status(404).json({ error: 'Квиз не найден' })
       return
@@ -85,11 +85,11 @@ export function registerQuizRoutes(app) {
   })
 
   app.post('/api/quizzes', requireQuizAuthor, route(async (req, res) => {
-    res.status(201).json(await createQuiz(req.userId, req.body))
+    res.status(201).json(await createQuizForActor(req.user, req.body))
   }))
 
   app.put('/api/quizzes/:id', requireQuizAuthor, route(async (req, res) => {
-    const quiz = await updateQuiz(req.params.id, req.userId, req.body)
+    const quiz = await updateQuizForActor(req.params.id, req.user, req.body)
     if (!quiz) {
       res.status(404).json({ error: 'Квиз не найден' })
       return
@@ -98,7 +98,7 @@ export function registerQuizRoutes(app) {
   }))
 
   app.delete('/api/quizzes/:id', requireQuizAuthor, route(async (req, res) => {
-    if (!(await deleteQuiz(req.params.id, req.userId))) {
+    if (!(await deleteQuizForActor(req.params.id, req.user))) {
       res.status(404).json({ error: 'Квиз не найден' })
       return
     }

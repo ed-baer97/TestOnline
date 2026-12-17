@@ -69,7 +69,7 @@ test('двуязычные регионы, районы, каталог Манг
   const regMang = as(await login(base, 'reg.mang', 'secret1'))
   const regOther = as(await login(base, 'reg.other', 'secret1'))
 
-  // 3. Районы (super с ?regionId и regional в своём регионе) + запрет удаления района со школами
+  // 3. Районы (только regional в своём регионе) + запрет удаления района со школами
   const district = await regOther('/api/admin/districts', {
     method: 'POST',
     json: { name: 'Курмангазинский район', nameKk: 'Құрманғазы ауданы' },
@@ -81,10 +81,11 @@ test('двуязычные регионы, районы, каталог Манг
     nameKk: 'Құрманғазы ауданы',
   })
 
-  const superDistricts = await su(`/api/admin/districts?regionId=${otherRegionId}`)
-  assert.equal(superDistricts.status, 200)
-  assert.equal(superDistricts.body.districts.length, 1)
-  assert.equal(superDistricts.body.districts[0].name, 'Курмангазинский район')
+  expectError(await su(`/api/admin/districts?regionId=${otherRegionId}`), 403, 'Недостаточно прав')
+  const regDistricts = await regOther('/api/admin/districts')
+  assert.equal(regDistricts.status, 200)
+  assert.equal(regDistricts.body.districts.length, 1)
+  assert.equal(regDistricts.body.districts[0].name, 'Курмангазинский район')
 
   const schoolInOther = await regOther('/api/admin/organizations', {
     method: 'POST',
@@ -112,9 +113,14 @@ test('двуязычные регионы, районы, каталог Манг
   const delEmpty = await regOther(`/api/admin/districts/${emptyDistrict.body.id}`, { method: 'DELETE' })
   assert.equal(delEmpty.status, 200)
 
-  // 4. Каталог Мангистау: не-Мангистау -> 400; Мангистау -> 7 районов и >100 школ; повтор -> already: true
+  // 4. Каталог Мангистау: только regional; не-Мангистау -> 400; Мангистау -> 7 районов и >100 школ; повтор -> already: true
   expectError(
-    await su('/api/admin/catalog', { method: 'POST', json: { regionId: otherRegionId } }),
+    await su('/api/admin/catalog', { method: 'POST', json: { regionId: mangRegionId } }),
+    403,
+    'Недостаточно прав',
+  )
+  expectError(
+    await regOther('/api/admin/catalog', { method: 'POST', json: {} }),
     400,
     'Каталог школ есть для Мангистауской области',
   )
@@ -125,7 +131,7 @@ test('двуязычные регионы, районы, каталог Манг
   assert.equal(seeded.body.districts, 7)
   assert.ok(seeded.body.schools > 100)
 
-  const reseeded = await su('/api/admin/catalog', { method: 'POST', json: { regionId: mangRegionId } })
+  const reseeded = await regMang('/api/admin/catalog', { method: 'POST', json: {} })
   assert.equal(reseeded.status, 200)
   assert.equal(reseeded.body.already, true)
 

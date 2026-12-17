@@ -5,26 +5,17 @@ import { PageHeader } from '../../components/kit.jsx'
 import { Notice, UserEditorForm } from '../../components/admin/ui.jsx'
 import { useLearners } from '../../state/admin/learners.js'
 import { downloadExistingLearnersExcel, safeCsvCell, triggerDownload } from '../../state/export.js'
-import { pick, useI18n } from '../../state/i18n.jsx'
-import { ClassOptGroups, ImportedLearnersSummary, QuickClassCreator } from './learnersParts.jsx'
+import { useI18n } from '../../state/i18n.jsx'
+import { ClassOptGroups, ImportedLearnersSummary } from './learnersParts.jsx'
 
 function countNonEmptyLines(text) {
   return String(text || '').split(/\r?\n/).filter((line) => line.trim()).length
 }
 
-export function Learners({ isSuper = false }) {
+export function Learners() {
   const { lang, t } = useI18n()
   const [params] = useSearchParams()
   const {
-    targetsLoaded,
-    regions,
-    organizations,
-    regionId,
-    changeRegion,
-    organizationId,
-    changeOrganization,
-    selectedOrganization,
-    tree,
     learners,
     total,
     groups,
@@ -48,17 +39,13 @@ export function Learners({ isSuper = false }) {
     loadPage,
     load,
     patch,
-    quickCreateTrack,
-    quickCreateClass,
     create,
     remove,
     registerList,
     upload,
     exportExcel,
     saveLearner,
-  } = useLearners(isSuper, {
-    regionId: params.get('regionId') || '',
-    organizationId: params.get('orgId') || '',
+  } = useLearners({
     classId: params.get('classId') || '',
   })
   const [exporting, setExporting] = useState(false)
@@ -76,11 +63,9 @@ export function Learners({ isSuper = false }) {
     setActiveDrawer((current) => (current === 'create' ? '' : current))
   }, [notice])
 
-  const orgLabel = selectedOrganization ? pick(lang, selectedOrganization.name, selectedOrganization.nameKk) : ''
   const lineCount = countNonEmptyLines(fioText)
   const useFioTemplate = Boolean(bulkClassId)
   const templateHref = `/api/admin/learners/template?${useFioTemplate ? 'mode=fio&' : ''}lang=${lang}`
-  const showOrgContent = !isSuper || Boolean(organizationId)
 
   function confirmRemove(person) {
     if (window.confirm(t('Удалить {name}?', { name: person.displayName }))) remove(person)
@@ -130,7 +115,6 @@ export function Learners({ isSuper = false }) {
     setExportingList(true)
     try {
       await downloadExistingLearnersExcel({
-        ...(isSuper ? { organizationId } : {}),
         ...filter,
         lang,
       })
@@ -147,18 +131,12 @@ export function Learners({ isSuper = false }) {
     <section className="stack">
       <PageHeader
         title={t('Тестируемые')}
-        subtitle={orgLabel || undefined}
         actions={(
           <>
-            {isSuper && organizationId && tree && (
-              <button className="ghost" type="button" onClick={() => setActiveDrawer('classes')}>
-                {t('Классы организации')}
-              </button>
-            )}
-            <button className="ghost" type="button" disabled={!showOrgContent} onClick={() => setActiveDrawer('bulk')}>
+            <button className="ghost" type="button" onClick={() => setActiveDrawer('bulk')}>
               {t('Импорт списком / Excel')}
             </button>
-            <button className="primary" type="button" disabled={!showOrgContent || !groups.length} onClick={() => setActiveDrawer('create')}>
+            <button className="primary" type="button" disabled={!groups.length} onClick={() => setActiveDrawer('create')}>
               {t('+ Добавить тестируемого')}
             </button>
           </>
@@ -166,51 +144,22 @@ export function Learners({ isSuper = false }) {
       />
       <Notice error={error} notice={notice} />
       <section className="toolbar-card">
-        {isSuper && (
-          <div className="scope-grid">
-            <label>
-              {t('Регион')}
-              <select value={regionId} onChange={(event) => changeRegion(event.target.value)} disabled={!regions.length}>
-                {!regions.length && <option value="">{t('Нет регионов')}</option>}
-                {regions.map((region) => (
-                  <option key={region.id} value={region.id}>{pick(lang, region.name, region.nameKk)}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('Организация')}
-              <select value={organizationId} onChange={(event) => changeOrganization(event.target.value)} disabled={!organizations.length}>
-                {!organizations.length && <option value="">{t('Нет организаций')}</option>}
-                {organizations.map((org) => {
-                  const name = pick(lang, org.name, org.nameKk)
-                  const district = org.districtName ? pick(lang, org.districtName, org.districtNameKk) : ''
-                  return <option key={org.id} value={org.id}>{district ? `${name} (${district})` : name}</option>
-                })}
-              </select>
-            </label>
-          </div>
-        )}
-        {isSuper && !targetsLoaded && <p className="muted">{t('Загрузка…')}</p>}
-        {isSuper && targetsLoaded && regions.length === 0 && <p className="muted">{t('Сначала создайте регион в разделе «Регионы».')}</p>}
-        {isSuper && targetsLoaded && regions.length > 0 && organizations.length === 0 && <p className="muted">{t('В этом регионе пока нет организаций.')}</p>}
-        {showOrgContent && (
-          <div className="toolbar-row">
-            <select aria-label={t('Класс')} value={filter.classId} onChange={(event) => setFilter((current) => ({ ...current, classId: event.target.value }))}>
-              <option value="">{t('Все классы')}</option>
-              <ClassOptGroups groups={groups} t={t} />
-            </select>
-            <input aria-label={t('Поиск')} type="search" placeholder={t('Имя или логин')} value={searchText} onChange={(event) => setSearchText(event.target.value)} />
-            <span className="muted toolbar-count">{learners === null ? t('Загрузка…') : t('Показано {shown} из {total}', { shown, total })}</span>
-            {total > 0 && (
-              <button className="ghost small" type="button" disabled={exportingList} onClick={downloadExistingList}>
-                {t(exportingList ? 'Выгрузка…' : 'Скачать список (Excel)')}
-              </button>
-            )}
-          </div>
-        )}
+        <div className="toolbar-row">
+          <select aria-label={t('Класс')} value={filter.classId} onChange={(event) => setFilter((current) => ({ ...current, classId: event.target.value }))}>
+            <option value="">{t('Все классы')}</option>
+            <ClassOptGroups groups={groups} t={t} />
+          </select>
+          <input aria-label={t('Поиск')} type="search" placeholder={t('Имя или логин')} value={searchText} onChange={(event) => setSearchText(event.target.value)} />
+          <span className="muted toolbar-count">{learners === null ? t('Загрузка…') : t('Показано {shown} из {total}', { shown, total })}</span>
+          {total > 0 && (
+            <button className="ghost small" type="button" disabled={exportingList} onClick={downloadExistingList}>
+              {t(exportingList ? 'Выгрузка…' : 'Скачать список (Excel)')}
+            </button>
+          )}
+        </div>
       </section>
 
-      {showOrgContent && !isSuper && groups.length === 0 && (
+      {groups.length === 0 && (
         <p className="muted">{t('Сначала создайте класс, затем сюда можно добавить тестируемого.')}</p>
       )}
 
@@ -222,7 +171,7 @@ export function Learners({ isSuper = false }) {
         onDismiss={() => setImported(null)}
       />
 
-      {showOrgContent && learners && (
+      {learners && (
         <figure className="chart table-card">
           {learners.length === 0 ? (
             <p className="muted table-empty">{t('Пока пусто.')}</p>
@@ -269,7 +218,6 @@ export function Learners({ isSuper = false }) {
         open={activeDrawer === 'create'}
         onClose={() => setActiveDrawer('')}
         title={t('Новый тестируемый')}
-        subtitle={orgLabel || undefined}
       >
         <form className="stack" onSubmit={create}>
           <label>
@@ -306,7 +254,6 @@ export function Learners({ isSuper = false }) {
         open={activeDrawer === 'bulk'}
         onClose={() => setActiveDrawer('')}
         title={t('Регистрация списком')}
-        subtitle={orgLabel || undefined}
         width={600}
       >
         <div className="stack">
@@ -331,7 +278,7 @@ export function Learners({ isSuper = false }) {
             </select>
           </label>
           {bulkMode === 'list' ? (
-            <form className="stack" onSubmit={(event) => registerList(event, orgLabel)}>
+            <form className="stack" onSubmit={registerList}>
               <label>
                 {t('ФИО')}
                 <textarea
@@ -362,28 +309,12 @@ export function Learners({ isSuper = false }) {
                 <a className="ghost" href={templateHref}>{t(useFioTemplate ? 'Шаблон Excel (ФИО)' : 'Шаблон Excel')}</a>
                 <label className={`primary file-button${importing || !groups.length ? ' disabled' : ''}`}>
                   {importing ? t('Загрузка…') : t('Загрузить из Excel')}
-                  <input className="sr-only" type="file" accept=".xlsx" disabled={importing || !groups.length} onChange={(event) => upload(event, orgLabel)} />
+                  <input className="sr-only" type="file" accept=".xlsx" disabled={importing || !groups.length} onChange={upload} />
                 </label>
               </div>
             </div>
           )}
         </div>
-      </Drawer>
-
-      <Drawer
-        open={activeDrawer === 'classes' && isSuper && Boolean(organizationId && tree)}
-        onClose={() => setActiveDrawer('')}
-        title={t('Классы организации')}
-        subtitle={orgLabel || undefined}
-      >
-        {tree && (
-          <QuickClassCreator
-            tree={tree}
-            onCreateTrack={quickCreateTrack}
-            onCreateClass={quickCreateClass}
-            onError={setError}
-          />
-        )}
       </Drawer>
 
       <Drawer

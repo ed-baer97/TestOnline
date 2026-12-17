@@ -66,6 +66,7 @@ const SCHEMA = [
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
+      band TEXT,
       grades_1_4 INTEGER NOT NULL DEFAULT 0,
       grades_5_9 INTEGER NOT NULL DEFAULT 0,
       grades_10_11 INTEGER NOT NULL DEFAULT 0,
@@ -77,19 +78,7 @@ const SCHEMA = [
   'ALTER TABLE lesson_sections ADD COLUMN IF NOT EXISTS grades_10_11 INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE lesson_sections ADD COLUMN IF NOT EXISTS students INTEGER NOT NULL DEFAULT 0',
   'ALTER TABLE lesson_sections ADD COLUMN IF NOT EXISTS name_kk TEXT',
-  `DO $$
-   BEGIN
-     IF EXISTS (
-       SELECT 1 FROM information_schema.columns
-       WHERE table_schema = 'public' AND table_name = 'lesson_sections' AND column_name = 'band'
-     ) THEN
-       UPDATE lesson_sections SET grades_1_4 = 1 WHERE band = 'grades_1_4' AND grades_1_4 = 0 AND grades_5_9 = 0 AND grades_10_11 = 0 AND students = 0;
-       UPDATE lesson_sections SET grades_5_9 = 1 WHERE band = 'grades_5_9' AND grades_1_4 = 0 AND grades_5_9 = 0 AND grades_10_11 = 0 AND students = 0;
-       UPDATE lesson_sections SET grades_10_11 = 1 WHERE band = 'grades_10_11' AND grades_1_4 = 0 AND grades_5_9 = 0 AND grades_10_11 = 0 AND students = 0;
-       UPDATE lesson_sections SET students = 1 WHERE band = 'students' AND grades_1_4 = 0 AND grades_5_9 = 0 AND grades_10_11 = 0 AND students = 0;
-       ALTER TABLE lesson_sections DROP COLUMN band;
-     END IF;
-   END $$`,
+  'ALTER TABLE lesson_sections ADD COLUMN IF NOT EXISTS band TEXT',
   `CREATE TABLE IF NOT EXISTS lesson_section_lessons (
       section_id TEXT NOT NULL,
       lesson_id TEXT NOT NULL PRIMARY KEY,
@@ -230,6 +219,14 @@ const SCHEMA = [
         ) raw
     ) sub
    WHERE la.id = sub.id`,
+  'CREATE INDEX IF NOT EXISTS users_region_role ON users (region_id, role)',
+  'ALTER TABLE lessons ADD COLUMN IF NOT EXISTS region_id TEXT',
+  'CREATE INDEX IF NOT EXISTS lessons_region ON lessons (region_id)',
+  'ALTER TABLE lesson_sections ADD COLUMN IF NOT EXISTS region_id TEXT',
+  'CREATE INDEX IF NOT EXISTS lesson_sections_region ON lesson_sections (region_id)',
+  'CREATE INDEX IF NOT EXISTS lesson_sections_band_region ON lesson_sections (band, region_id, sort_order)',
+  'ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS region_id TEXT',
+  'CREATE INDEX IF NOT EXISTS quizzes_region ON quizzes (region_id)',
 ]
 
 const SCHEMA_LOCK_KEY = 748291045

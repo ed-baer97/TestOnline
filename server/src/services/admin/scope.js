@@ -30,10 +30,7 @@ export async function classInOrg(classId, organizationId) {
   return row
 }
 
-export async function resolveTargetOrgId(actor, requestedOrgId = null) {
-  assertRole(actor, 'org', 'super')
-  if (actor.role === 'org') return actor.organizationId
-  if (!requestedOrgId || typeof requestedOrgId !== 'string') fail('Выберите организацию')
-  const org = await mustOrg(requestedOrgId)
-  return org.id
+export async function resolveTargetOrgId(actor) {
+  assertRole(actor, 'org')
+  return actor.organizationId
 }

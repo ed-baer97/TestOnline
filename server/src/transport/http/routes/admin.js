@@ -1,8 +1,8 @@
 import express from 'express'
 import {
-  approveOrgAdminRequest,
   createClass,
   createDistrict,
+  createHostAccount,
   createLearner,
   createOrgAdmin,
   createOrganization,
@@ -12,6 +12,7 @@ import {
   dashboard,
   deleteClass,
   deleteDistrict,
+  deleteHostAccount,
   deleteLearner,
   deleteOrgAdmin,
   deleteOrganization,
@@ -21,27 +22,26 @@ import {
   exportExistingLearners,
   exportLearnersWorkbook,
   importLearners,
-  importSchools,
   importLearnersList,
+  importSchools,
   launchTargets,
-  learnerTargets,
   learnersTemplate,
-  schoolsTemplate,
   lessonOrgPeople,
   listDistricts,
+  listHosts,
   listLaunchQuizzes,
   listLearners,
   listOrgAdmins,
-  listOrgRequests,
   listOrganizations,
   listRegionalAdmins,
   listRegions,
   orgStats,
   platformStats,
-  rejectOrgAdminRequest,
+  schoolsTemplate,
   seedRegionCatalog,
   structure,
   updateClass,
+  updateHostAccount,
   updateLearner,
   updateOrgAdmin,
   updateOrganization,
@@ -70,11 +70,10 @@ export function registerAdminRoutes(app) {
     res.json(await orgStats(req.user, requested || null))
   }))
   app.post('/api/admin/catalog', guard, route(async (req, res) => {
-    res.json(await seedRegionCatalog(req.user, req.body?.regionId))
+    res.json(await seedRegionCatalog(req.user))
   }))
   app.get('/api/admin/districts', guard, route(async (req, res) => {
-    const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
-    res.json({ districts: await listDistricts(req.user, regionId || null) })
+    res.json({ districts: await listDistricts(req.user) })
   }))
   app.post('/api/admin/districts', guard, route(async (req, res) => {
     res.status(201).json(await createDistrict(req.user, req.body || {}))
@@ -109,11 +108,28 @@ export function registerAdminRoutes(app) {
     await deleteRegionalAdmin(req.user, req.params.id)
     res.json({ ok: true })
   }))
-  app.get('/api/admin/organizations', guard, route(async (req, res) => {
+  app.get('/api/admin/hosts', guard, route(async (req, res) => {
     const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
-    res.json({ organizations: await listOrganizations(req.user, regionId) })
+    res.json({ hosts: await listHosts(req.user, regionId || null) })
+  }))
+  app.post('/api/admin/hosts', guard, route(async (req, res) => {
+    res.status(201).json(await createHostAccount(req.user, req.body || {}))
+  }))
+  app.patch('/api/admin/hosts/:id', guard, route(async (req, res) => {
+    res.json(await updateHostAccount(req.user, req.params.id, req.body || {}))
+  }))
+  app.delete('/api/admin/hosts/:id', guard, route(async (req, res) => {
+    await deleteHostAccount(req.user, req.params.id)
+    res.json({ ok: true })
+  }))
+  app.get('/api/admin/organizations', guard, route(async (req, res) => {
+    res.json({ organizations: await listOrganizations(req.user) })
   }))
   app.get('/api/admin/organizations/template', guard, route(async (req, res) => {
+    if (req.user.role !== 'regional') {
+      res.status(403).json({ error: 'Недостаточно прав' })
+      return
+    }
     const lang = req.query.lang === 'kk' ? 'kk' : 'ru'
     const buffer = await schoolsTemplate(lang)
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -121,8 +137,7 @@ export function registerAdminRoutes(app) {
     res.send(Buffer.from(buffer))
   }))
   app.post('/api/admin/organizations/import', guard, express.raw({ type: () => true, limit: '5mb' }), route(async (req, res) => {
-    const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
-    res.json(await importSchools(req.user, req.body, regionId))
+    res.json(await importSchools(req.user, req.body))
   }))
   app.get('/api/admin/launch-targets', guard, route(async (req, res) => {
     res.json({ organizations: await launchTargets(req.user) })
@@ -153,20 +168,8 @@ export function registerAdminRoutes(app) {
     await deleteOrgAdmin(req.user, req.params.id)
     res.json({ ok: true })
   }))
-  app.get('/api/admin/org-requests', guard, route(async (req, res) => {
-    const regionId = typeof req.query.regionId === 'string' ? req.query.regionId : null
-    res.json({ requests: await listOrgRequests(req.user, regionId || null) })
-  }))
-  app.post('/api/admin/org-requests/:id/approve', guard, route(async (req, res) => {
-    res.json(await approveOrgAdminRequest(req.user, req.params.id))
-  }))
-  app.delete('/api/admin/org-requests/:id', guard, route(async (req, res) => {
-    await rejectOrgAdminRequest(req.user, req.params.id)
-    res.json({ ok: true })
-  }))
   app.get('/api/admin/structure', guard, route(async (req, res) => {
-    const organizationId = typeof req.query.organizationId === 'string' ? req.query.organizationId : null
-    res.json(await structure(req.user, organizationId || null))
+    res.json(await structure(req.user))
   }))
   app.post('/api/admin/tracks', guard, route(async (req, res) => {
     res.status(201).json(await createTrack(req.user, req.body || {}))
@@ -191,11 +194,8 @@ export function registerAdminRoutes(app) {
   app.get('/api/admin/learners', guard, route(async (req, res) => {
     res.json(await listLearners(req.user, req.query))
   }))
-  app.get('/api/admin/learners/targets', guard, route(async (req, res) => {
-    res.json(await learnerTargets(req.user))
-  }))
   app.get('/api/admin/learners/template', guard, route(async (req, res) => {
-    if (req.user.role !== 'org' && req.user.role !== 'super') {
+    if (req.user.role !== 'org') {
       res.status(403).json({ error: 'Недостаточно прав' })
       return
     }
@@ -209,7 +209,6 @@ export function registerAdminRoutes(app) {
   }))
   app.post('/api/admin/learners/import', guard, express.raw({ type: () => true, limit: '5mb' }), route(async (req, res) => {
     res.json(await importLearners(req.user, req.body, {
-      organizationId: typeof req.query.organizationId === 'string' ? req.query.organizationId : null,
       classId: typeof req.query.classId === 'string' ? req.query.classId : null,
     }))
   }))

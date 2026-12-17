@@ -106,9 +106,19 @@ export async function listRegionOrganizations(regionId) {
 
 export async function listAllLessons() {
   return db.all(
-    `SELECT id, title, title_kk, format, grades_1_4, grades_5_9, grades_10_11, students, questions, questions_kk
+    `SELECT id, title, title_kk, format, region_id, grades_1_4, grades_5_9, grades_10_11, students, questions, questions_kk
        FROM lessons
       ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
+  )
+}
+
+export async function listLessonsForRegionStats(regionId) {
+  return db.all(
+    `SELECT id, title, title_kk, format, region_id, grades_1_4, grades_5_9, grades_10_11, students, questions, questions_kk
+       FROM lessons
+      WHERE region_id IS NULL OR region_id = ?
+      ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
+    regionId,
   )
 }
 
@@ -230,12 +240,22 @@ export async function listRegionLessonAttempts(regionId) {
   )
 }
 
-export async function listPlatformQuizzes() {
+export async function listPlatformQuizzes(regionId = null) {
+  if (regionId) {
+    return db.all(
+      `SELECT q.id, q.title, q.questions, q.region_id
+         FROM quizzes q
+         LEFT JOIN users u ON u.id = q.user_id
+        WHERE (u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?
+        ORDER BY q.updated_at DESC`,
+      regionId,
+    )
+  }
   return db.all(
-    `SELECT q.id, q.title, q.questions
+    `SELECT q.id, q.title, q.questions, q.region_id
        FROM quizzes q
-       JOIN users u ON u.id = q.user_id
-      WHERE u.role = 'super'
+       LEFT JOIN users u ON u.id = q.user_id
+      WHERE u.role = 'super' OR q.region_id IS NOT NULL
       ORDER BY q.updated_at DESC`,
   )
 }

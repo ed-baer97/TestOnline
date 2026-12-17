@@ -7,13 +7,15 @@ import { config } from '../infrastructure/config.js'
 import { createTtlCache } from '../infrastructure/lruCache.js'
 import { hashPassword, verifyDummyPassword, verifyPassword } from '../infrastructure/passwords.js'
 import { sessionMatchesPassword } from '../infrastructure/session.js'
+import * as classesRepo from '../repositories/classes.js'
 import * as districtsRepo from '../repositories/districts.js'
 import * as organizationsRepo from '../repositories/organizations.js'
 import * as quizzesRepo from '../repositories/quizzes.js'
 import * as regionsRepo from '../repositories/regions.js'
 import * as resultsRepo from '../repositories/results.js'
+import * as tracksRepo from '../repositories/tracks.js'
 import * as usersRepo from '../repositories/users.js'
-import { ensureGradeClass } from './enrollment.js'
+import { ensureGradeClass, ensureStudentGroup } from './enrollment.js'
 import { addDemoQuiz } from './quizzes.js'
 
 // Ведущих заводят из кода (тесты, старые базы): HTTP-маршрута регистрации нет.
@@ -37,6 +39,7 @@ export async function registerUser({ login, password }) {
 }
 
 const userProfileCache = createTtlCache({ max: 10_000, ttlMs: 15_000 })
+const registerOptionsCache = createTtlCache({ max: 1, ttlMs: 30_000 })
 
 export function invalidateUserCache(userId) {
   if (userId) userProfileCache.delete(userId)
@@ -46,6 +49,10 @@ export function clearUserCache() {
   userProfileCache.clear()
 }
 
+export function invalidateRegisterOptionsCache() {
+  registerOptionsCache.clear()
+}
+
 export async function authenticate(login, password) {
   const row = await usersRepo.findCredentials(String(login || '').trim())
   if (!row) {
@@ -53,7 +60,7 @@ export async function authenticate(login, password) {
     return null
   }
   if (!(await verifyPassword(password, row.password_hash))) return null
-  if (row.status === 'pending') return { pending: true, id: row.id, login: row.login }
+  if (row.status && row.status !== 'active') return null
   return { id: row.id, login: row.login, role: row.role || 'host', passwordHash: row.password_hash }
 }
 
@@ -88,7 +95,7 @@ export async function sessionProfile(session) {
     row = await usersRepo.findProfileRow(session.userId)
     if (row) userProfileCache.set(session.userId, row)
   }
-  if (!row || row.status === 'pending' || !sessionMatchesPassword(session, row.password_hash)) return null
+  if (!row || (row.status && row.status !== 'active') || !sessionMatchesPassword(session, row.password_hash)) return null
   return presentProfile(row)
 }
 
@@ -146,13 +153,21 @@ export async function changePassword(id, password) {
 }
 
 export async function registrationOptions() {
-  const [regions, districts, organizations] = await Promise.all([
+  const cached = registerOptionsCache.get('options')
+  if (cached) return cached
+  const [regions, districts, organizations, tracks, studentClasses] = await Promise.all([
     regionsRepo.listRegions(),
     districtsRepo.listAllDistricts(),
     organizationsRepo.listAllOrganizations(),
+    tracksRepo.listAllTracks(),
+    classesRepo.listAllStudentClasses(),
   ])
-  return {
+  const result = {
     roles: [{ id: 'learner', label: 'Учащийся' }],
+    kinds: [
+      { id: 'school', label: 'Учащийся (1–11 кл.)' },
+      { id: 'student', label: 'Студент' },
+    ],
     grades: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
     regions: regions
       .map((r) => ({ id: r.id, name: r.name, nameKk: r.nameKk || '' }))
@@ -170,9 +185,14 @@ export async function registrationOptions() {
         districtId: o.districtId || null,
         name: o.name,
         nameKk: o.nameKk || '',
+        groups: o.groups,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    tracks,
+    studentClasses,
   }
+  registerOptionsCache.set('options', result)
+  return result
 }
 
 export async function allocateAccountWithRetry(base, insertAttempt, initialTaken = null) {
@@ -203,12 +223,23 @@ export async function registerAccount(input) {
   if (!organizationId) fail('Выберите организацию')
   const org = await organizationsRepo.findOrganization(organizationId)
   if (!org) fail('Организация не найдена', 404)
-  const klass = await ensureGradeClass(org.id, input?.grade, input?.liter)
+  const kind = cleanText(input?.kind || 'school')
+  if (kind !== 'school' && kind !== 'student') fail('Выберите тип обучения')
 
   const displayName = `${lastName} ${firstName}`
   const base = loginBaseFromName(displayName)
   const passwordHash = await hashPassword(password)
   const createdAt = new Date().toISOString()
+
+  const klass = kind === 'school'
+    ? await ensureGradeClass(org.id, input?.grade, input?.liter)
+    : await ensureStudentGroup(org.id, {
+        trackId: input?.trackId,
+        trackName: input?.trackName,
+        classId: input?.classId,
+        groupName: input?.groupName,
+      })
+  invalidateRegisterOptionsCache()
 
   try {
     return await allocateAccountWithRetry(base, async (login) => {

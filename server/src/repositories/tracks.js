@@ -5,16 +5,17 @@ export async function listTracks(organizationId) {
   return db.all('SELECT id, name FROM tracks WHERE organization_id = ?', organizationId)
 }
 
+export async function listAllTracks() {
+  const rows = await db.all('SELECT id, organization_id, name FROM tracks ORDER BY name')
+  return rows.map((row) => ({ id: row.id, organizationId: row.organization_id, name: row.name }))
+}
+
 export async function countTracks(organizationId) {
   return count('SELECT COUNT(*) AS n FROM tracks WHERE organization_id = ?', organizationId)
 }
 
 export async function findTrack(id, organizationId) {
   return db.get('SELECT id, organization_id FROM tracks WHERE id = ? AND organization_id = ?', id, organizationId)
-}
-
-export async function findTrackById(id) {
-  return db.get('SELECT id, organization_id FROM tracks WHERE id = ?', id)
 }
 
 export async function insertTrack({ id, organizationId, name, createdAt }) {

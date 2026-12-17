@@ -294,50 +294,68 @@ test('урок: презентация, тест и видимость по гр
   assert.match(heavySlides.slides[0].dataUrl, /^data:image\/jpeg;base64,/)
 })
 
-test('внутри одного раздела уроки имеют свои классы, видео и тесты, а у раздела есть RU/KK название', async () => {
+test('внутри одной возрастной группы много разделов (тем), уроки наследуют группу раздела', async () => {
   const lessons = await import('../src/services/lessons/index.js')
   const { ensureSuperAdmin } = await import('../src/services/accounts.js')
   const root = await ensureSuperAdmin()
-  const section = await lessons.createLessonSection(root, {
-    name: 'Планеты',
-    nameKk: 'Ғаламшарлар',
-  })
-  assert.equal(section.name, 'Планеты')
-  assert.equal(section.nameKk, 'Ғаламшарлар')
-  assert.equal(section.groups, undefined)
 
   await assert.rejects(
-    () => lessons.createLesson(root, {
-      title: 'Без классов',
-      format: 'video',
-      sectionId: section.id,
-      questions: [{ text: 'Q?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
-    }),
-    (error) => error.status === 400 && error.message === 'Отметьте хотя бы одну группу',
+    () => lessons.createLessonSection(root, { name: 'Без группы' }),
+    (error) => error.status === 400 && error.message === 'Выберите возрастную группу',
   )
+
+  const secJunior = await lessons.createLessonSection(root, {
+    name: 'Планеты',
+    nameKk: 'Ғаламшарлар',
+    band: 'grades_1_4',
+  })
+  const secMiddle = await lessons.createLessonSection(root, {
+    name: 'Планеты',
+    nameKk: 'Ғаламшарлар',
+    band: 'grades_5_9',
+  })
+  const secMiddle2 = await lessons.createLessonSection(root, {
+    name: 'Звёзды',
+    band: 'grades_5_9',
+  })
+  assert.equal(secJunior.name, 'Планеты')
+  assert.equal(secJunior.nameKk, 'Ғаламшарлар')
+  assert.equal(secJunior.band, 'grades_1_4')
+  assert.equal(secMiddle.band, 'grades_5_9')
 
   const junior = await lessons.createLesson(root, {
     title: 'Меркурий 1-4',
     format: 'video',
-    sectionId: section.id,
-    groups: { grades_1_4: true },
+    sectionId: secJunior.id,
     questions: [{ text: 'Это планета?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
   })
   const middle = await lessons.createLesson(root, {
     title: 'Меркурий 5-9',
     format: 'video',
-    sectionId: section.id,
-    groups: { grades_5_9: true, students: true },
+    sectionId: secMiddle.id,
+    groups: { grades_1_4: true, students: true },
     questions: [{ text: 'Ближе всех?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
   })
-  assert.equal(junior.section.id, section.id)
-  assert.equal(junior.section.name, 'Планеты')
-  assert.equal(junior.section.nameKk, 'Ғаламшарлар')
+  assert.equal(junior.section.id, secJunior.id)
+  assert.equal(junior.section.band, 'grades_1_4')
   assert.deepEqual(junior.groups, { grades_1_4: true, grades_5_9: false, grades_10_11: false, students: false })
   assert.deepEqual(middle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
-  assert.deepEqual(middle.extraGroups, ['students'])
+  assert.equal(middle.extraGroups, undefined)
 
-  const updated = await lessons.updateLessonSection(root, section.id, {
+  await assert.rejects(
+    () => lessons.assignLessonSection(root, junior.id, secMiddle.id),
+    (error) => error.status === 400 && error.message === 'Раздел относится к другой возрастной группе',
+  )
+  await assert.rejects(
+    () => lessons.updateLessonSection(root, secJunior.id, { band: 'students' }),
+    (error) => error.status === 400 && error.message === 'Нельзя сменить возрастную группу у раздела с уроками',
+  )
+
+  const emptySection = await lessons.createLessonSection(root, { name: 'Пустой раздел', band: 'grades_1_4' })
+  const changedEmpty = await lessons.updateLessonSection(root, emptySection.id, { band: 'grades_10_11' })
+  assert.equal(changedEmpty.band, 'grades_10_11')
+
+  const updated = await lessons.updateLessonSection(root, secJunior.id, {
     name: 'Космос',
     nameKk: 'Ғарыш',
   })
@@ -346,34 +364,81 @@ test('внутри одного раздела уроки имеют свои к
   const juniorAgain = await lessons.getLesson(root, junior.id)
   assert.equal(juniorAgain.section.name, 'Космос')
   assert.equal(juniorAgain.section.nameKk, 'Ғарыш')
-  assert.deepEqual(juniorAgain.groups, { grades_1_4: true, grades_5_9: false, grades_10_11: false, students: false })
 
-  const otherSection = await lessons.createLessonSection(root, { name: 'Звёзды' })
-  await lessons.assignLessonSection(root, middle.id, otherSection.id)
+  await lessons.assignLessonSection(root, middle.id, secMiddle2.id)
   const movedMiddle = await lessons.getLesson(root, middle.id)
-  assert.equal(movedMiddle.section.id, otherSection.id)
+  assert.equal(movedMiddle.section.id, secMiddle2.id)
   assert.deepEqual(movedMiddle.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
 
-  const lessonsRepo = await import('../src/repositories/lessons.js')
-  await lessonsRepo.setLessonGroups(middle.id, {
-    grades_1_4: false,
-    grades_5_9: true,
-    grades_10_11: false,
-    students: true,
-  })
-  assert.equal(await lessons.splitSharedLessons(), 1)
-  assert.equal(await lessons.splitSharedLessons(), 0)
-  const kept = await lessons.getLesson(root, middle.id)
-  assert.deepEqual(kept.groups, { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false })
-  const studentCopy = (await lessons.listLessons(root)).find((item) => item.title === 'Меркурий 5-9' && item.groups.students)
-  assert.ok(studentCopy)
-  assert.equal(studentCopy.groups.grades_5_9, false)
-  assert.equal(studentCopy.section.id, otherSection.id)
+  const copiedToJunior = await lessons.copyLessonToSection(root, middle.id, secJunior.id)
+  assert.notEqual(copiedToJunior.id, middle.id)
+  assert.equal(copiedToJunior.section.id, secJunior.id)
+  assert.deepEqual(copiedToJunior.groups, { grades_1_4: true, grades_5_9: false, grades_10_11: false, students: false })
 
-  await lessons.deleteLessonSection(root, section.id)
+  await lessons.reorderLessonSection(root, secMiddle2.id, { direction: -1, neighborId: secMiddle.id })
+  const orderedMiddle = (await lessons.listLessonSections(root, 'grades_5_9')).map((item) => item.id)
+  assert.ok(orderedMiddle.indexOf(secMiddle2.id) < orderedMiddle.indexOf(secMiddle.id))
+
+  await lessons.deleteLessonSection(root, secJunior.id)
   const detached = await lessons.getLesson(root, junior.id)
   assert.equal(detached.section, null)
   assert.equal(detached.groups.grades_1_4, true)
+})
+
+test('миграция старых разделов без band расщепляет их по возрастным группам уроков', async () => {
+  const lessons = await import('../src/services/lessons/index.js')
+  const { ensureSuperAdmin } = await import('../src/services/accounts.js')
+  const { db } = await import('../src/infrastructure/db/index.js')
+  const root = await ensureSuperAdmin()
+
+  const legacySectionId = '22222222-3333-4444-8555-666666666666'
+  const emptyLegacyId = '33333333-3333-4444-8555-666666666666'
+  const now = new Date().toISOString()
+  await db.run(
+    'INSERT INTO lesson_sections (id, name, name_kk, band, region_id, sort_order, created_at) VALUES (?, ?, ?, NULL, NULL, ?, ?)',
+    legacySectionId,
+    'Финансовая грамотность',
+    'Қаржылық сауаттылық',
+    5,
+    now,
+  )
+  await db.run(
+    'INSERT INTO lesson_sections (id, name, name_kk, band, region_id, sort_order, created_at) VALUES (?, ?, ?, NULL, NULL, ?, ?)',
+    emptyLegacyId,
+    'Пустая старая тема',
+    '',
+    6,
+    now,
+  )
+
+  const l1 = await lessons.createLesson(root, {
+    title: 'Урок 1-4',
+    format: 'video',
+    groups: { grades_1_4: true },
+    questions: [{ text: 'Q1?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
+  })
+  const l2 = await lessons.createLesson(root, {
+    title: 'Урок 10-11',
+    format: 'video',
+    groups: { grades_10_11: true },
+    questions: [{ text: 'Q2?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
+  })
+  await db.run('INSERT INTO lesson_section_lessons (section_id, lesson_id, sort_order) VALUES (?, ?, 0)', legacySectionId, l1.id)
+  await db.run('INSERT INTO lesson_section_lessons (section_id, lesson_id, sort_order) VALUES (?, ?, 1)', legacySectionId, l2.id)
+
+  assert.equal(await lessons.migrateSectionsToBands(), 2)
+  assert.equal(await lessons.migrateSectionsToBands(), 0)
+
+  const migrated1 = await lessons.getLesson(root, l1.id)
+  const migrated2 = await lessons.getLesson(root, l2.id)
+  assert.equal(migrated1.section.id, legacySectionId)
+  assert.equal(migrated1.section.band, 'grades_1_4')
+  assert.notEqual(migrated2.section.id, legacySectionId)
+  assert.equal(migrated2.section.band, 'grades_10_11')
+  assert.equal(migrated2.section.name, 'Финансовая грамотность')
+
+  const emptyAfter = (await lessons.listLessonSections(root)).find((item) => item.id === emptyLegacyId)
+  assert.equal(emptyAfter.band, 'grades_5_9')
 })
 
 test('порядок уроков возрастает и допускает перестановку местами', async () => {
@@ -382,6 +447,7 @@ test('порядок уроков возрастает и допускает п�
   const root = await ensureSuperAdmin()
   const section = await lessons.createLessonSection(root, {
     name: 'Порядок видео',
+    band: 'grades_5_9',
   })
   const first = await lessons.createLesson(root, {
     title: 'Первый ролик',

@@ -289,7 +289,7 @@ test('комната хранится в live_rooms: закрытие вопро
   const { code, hostToken } = room
 
   const stored = await readPayload(code)
-  assert.deepEqual(Object.keys(stored), ['code', 'hostToken', 'quiz', 'audience', 'status', 'questionIndex', 'questionStartedAt', 'endsAt', 'saved', 'players', 'createdAt', 'podiumAt', 'startedAt'])
+  assert.deepEqual(Object.keys(stored), ['code', 'hostToken', 'launcherId', 'quiz', 'audience', 'status', 'questionIndex', 'questionStartedAt', 'endsAt', 'saved', 'players', 'createdAt', 'podiumAt', 'startedAt'])
   assert.equal(stored.status, 'lobby')
   assert.equal(stored.hostToken, hostToken)
 
@@ -544,14 +544,16 @@ test('приватные и публичные квизы: запуск по р�
     },
   })).body
 
-  assert.equal((await call(base, '/api/admin/launch-targets', { cookie: hostCookie })).status, 403)
+  const legacyHostTargets = await call(base, '/api/admin/launch-targets', { cookie: hostCookie })
+  assert.equal(legacyHostTargets.status, 200)
+  assert.deepEqual(legacyHostTargets.body, { organizations: [] })
   assert.equal((await call(base, '/api/admin/launch-targets', { cookie: pupil1Cookie })).status, 403)
   assert.equal((await call(base, '/api/admin/launch-quizzes', { cookie: hostCookie })).status, 403)
   assert.equal((await call(base, '/api/admin/launch-quizzes', { cookie: pupil1Cookie })).status, 403)
 
   const superTargets = await call(base, '/api/admin/launch-targets', { cookie: rootCookie })
-  assert.equal(superTargets.status, 200)
-  assert.deepEqual(superTargets.body.organizations.map((org) => org.id), [schoolA.id, schoolB.id])
+  assert.equal(superTargets.status, 403)
+  assert.equal((await call(base, '/api/admin/launch-quizzes', { cookie: rootCookie })).status, 403)
   const regTargets = await call(base, '/api/admin/launch-targets', { cookie: regACookie })
   assert.deepEqual(regTargets.body.organizations.map((org) => org.id), [schoolA.id])
   const orgTargets = await call(base, '/api/admin/launch-targets', { cookie: orgACookie })
@@ -562,13 +564,45 @@ test('приватные и публичные квизы: запуск по р�
   assert.deepEqual(launchCatalog.body.quizzes.map((q) => q.id), [superQuiz.id])
   assert.equal(launchCatalog.body.quizzes.some((q) => q.id === hostQuiz.id), false)
 
-  // Проверки прав при запуске комнат.
-  const hostPrivate = await call(base, '/api/rooms', {
+  // Ведущий без региона не может выбрать класс для приватного квиза, а ведущий с регионом А запускает приватный квиз для своей школы.
+  const hostNoRegion = await call(base, '/api/rooms', {
     method: 'POST',
     cookie: hostCookie,
     json: { quizId: hostQuiz.id, mode: 'private', organizationId: schoolA.id, classId: classA1.id },
   })
-  assert.equal(hostPrivate.status, 403)
+  assert.equal(hostNoRegion.status, 400)
+  assert.deepEqual(hostNoRegion.body, { error: 'Выберите организацию' })
+
+  await call(base, '/api/admin/hosts', {
+    method: 'POST',
+    cookie: rootCookie,
+    json: { login: 'lector.a', password: 'secret1', displayName: 'Лектор А', regionId: regionA.id },
+  })
+  const lectorCookie = await login(base, 'lector.a', 'secret1')
+  const lectorQuiz = (await call(base, '/api/quizzes', { method: 'POST', cookie: lectorCookie, json: twoQuestions })).body
+  const lectorTargets = await call(base, '/api/admin/launch-targets', { cookie: lectorCookie })
+  assert.equal(lectorTargets.status, 200)
+  assert.deepEqual(lectorTargets.body.organizations.map((org) => org.id), [schoolA.id])
+  const lectorPrivate = await call(base, '/api/rooms', {
+    method: 'POST',
+    cookie: lectorCookie,
+    json: { quizId: lectorQuiz.id, mode: 'private', organizationId: schoolA.id, classId: classA1.id },
+  })
+  assert.equal(lectorPrivate.status, 201)
+  assert.equal(lectorPrivate.body.access, 'private')
+  const lectorForeign = await call(base, '/api/rooms', {
+    method: 'POST',
+    cookie: lectorCookie,
+    json: { quizId: lectorQuiz.id, mode: 'private', organizationId: schoolB.id, classId: classB1.id },
+  })
+  assert.equal(lectorForeign.status, 400)
+  assert.deepEqual(lectorForeign.body, { error: 'Выберите организацию' })
+  const lectorNotOwn = await call(base, '/api/rooms', {
+    method: 'POST',
+    cookie: lectorCookie,
+    json: { quizId: superQuiz.id, mode: 'private', organizationId: schoolA.id, classId: classA1.id },
+  })
+  assert.equal(lectorNotOwn.status, 404)
 
   const regPublic = await call(base, '/api/rooms', {
     method: 'POST',
@@ -593,19 +627,14 @@ test('приватные и публичные квизы: запуск по р�
   })
   assert.equal(regHostQuiz.status, 404)
 
-  // Публичный запуск квиза платформы суперглавным.
-  const superPublic = await call(base, '/api/rooms', {
+  // Суперглавный только мониторит платформу и не запускает комнаты.
+  const superBlocked = await call(base, '/api/rooms', {
     method: 'POST',
     cookie: rootCookie,
     json: { quizId: superQuiz.id, mode: 'public' },
   })
-  assert.equal(superPublic.status, 201)
-  assert.equal(superPublic.body.access, 'public')
-  await call(base, `/api/rooms/${superPublic.body.code}/join`, { method: 'POST', json: { name: 'Гость', playerToken: token(10) } })
-  await call(base, `/api/rooms/${superPublic.body.code}/advance`, { method: 'POST', json: { hostToken: superPublic.body.hostToken } })
-  await call(base, `/api/rooms/${superPublic.body.code}/answer`, { method: 'POST', json: { playerToken: token(10), optionIndex: 1 } })
-  await call(base, `/api/rooms/${superPublic.body.code}/advance`, { method: 'POST', json: { hostToken: superPublic.body.hostToken } })
-  await call(base, `/api/rooms/${superPublic.body.code}/advance`, { method: 'POST', json: { hostToken: superPublic.body.hostToken } })
+  assert.equal(superBlocked.status, 403)
+  assert.deepEqual(superBlocked.body, { error: 'Недостаточно прав' })
 
   // Приватный запуск квиза платформы админом организации для classA1.
   const privRoomRes = await call(base, '/api/rooms', {
@@ -628,7 +657,10 @@ test('приватные и публичные квизы: запуск по р�
   // /api/learn/live видит только целевой класс.
   const liveForTarget = await call(base, '/api/learn/live', { cookie: pupil1Cookie })
   assert.equal(liveForTarget.status, 200)
-  assert.deepEqual(liveForTarget.body.quizzes.map((item) => item.code), [privRoom.code])
+  assert.deepEqual(
+    new Set(liveForTarget.body.quizzes.map((item) => item.code)),
+    new Set([lectorPrivate.body.code, privRoom.code]),
+  )
   const liveForOther = await call(base, '/api/learn/live', { cookie: otherClassCookie })
   assert.equal(liveForOther.body.quizzes.length, 0)
   assert.deepEqual((await call(base, '/api/learn/live', { cookie: orgACookie })).body.quizzes, [])
@@ -710,9 +742,19 @@ test('приватные и публичные квизы: запуск по р�
   await call(base, `/api/rooms/${privRoom.code}/advance`, { method: 'POST', json: { hostToken: privRoom.hostToken } })
 
   // После подиума комната исчезает из /api/learn/live.
-  assert.equal((await call(base, '/api/learn/live', { cookie: pupil1Cookie })).body.quizzes.length, 0)
+  assert.equal((await call(base, '/api/learn/live', { cookie: pupil1Cookie })).body.quizzes.some((item) => item.code === privRoom.code), false)
 
-  // Статистика квиза разделяет публичные и приватные запуски, а статистика платформы и школы учитывает приватный запуск.
+  // Второй приватный запуск того же общего квиза в другом регионе (Б).
+  const orgBRoom = (await call(base, '/api/rooms', {
+    method: 'POST',
+    cookie: orgBCookie,
+    json: { quizId: superQuiz.id, mode: 'private', organizationId: schoolB.id, classId: classB1.id },
+  })).body
+  await call(base, `/api/rooms/${orgBRoom.code}/advance`, { method: 'POST', json: { hostToken: orgBRoom.hostToken } })
+  await call(base, `/api/rooms/${orgBRoom.code}/advance`, { method: 'POST', json: { hostToken: orgBRoom.hostToken } })
+  await call(base, `/api/rooms/${orgBRoom.code}/advance`, { method: 'POST', json: { hostToken: orgBRoom.hostToken } })
+
+  // Super видит запуски всех регионов, а regional — только своего региона, и user_id сохраняется за запустившим.
   let quizStats
   for (let attempt = 0; attempt < 40; attempt += 1) {
     quizStats = (await call(base, `/api/quizzes/${superQuiz.id}/stats`, { cookie: rootCookie })).body
@@ -720,13 +762,22 @@ test('приватные и публичные квизы: запуск по р�
     await new Promise((resolve) => setTimeout(resolve, 25))
   }
   assert.equal(quizStats.runs, 2)
-  assert.deepEqual(quizStats.sessions.map((item) => item.access).sort(), ['private', 'public'])
+  assert.deepEqual(quizStats.sessions.map((item) => item.access), ['private', 'private'])
+
+  const regAStats = (await call(base, `/api/quizzes/${superQuiz.id}/stats`, { cookie: regACookie })).body
+  assert.equal(regAStats.runs, 1)
+  assert.equal(regAStats.sessions[0].code, privRoom.code)
+  assert.equal(regAStats.sessions[0].players.some((p) => p.name === 'Арман Тест'), true)
+
+  const db = await rawDb()
+  const savedRows = await db.all('SELECT r.code, u.login FROM results r JOIN users u ON u.id = r.user_id WHERE r.quiz_id = ? ORDER BY r.finished_at', superQuiz.id)
+  assert.deepEqual(savedRows.map((row) => [row.code, row.login]), [[privRoom.code, 'org.a'], [orgBRoom.code, 'org.b']])
 
   const platform = (await call(base, `/api/admin/platform-stats?regionId=${regionA.id}`, { cookie: rootCookie })).body
   assert.equal(platform.totals.quizRuns, 1)
   assert.equal(platform.totals.quizParticipants, 1)
   assert.equal(platform.totals.quizCorrect, 1)
-  assert.equal(platform.publicQuizzes.find((item) => item.id === superQuiz.id).runs, 1)
+  assert.equal(platform.publicQuizzes.find((item) => item.id === superQuiz.id).runs, 0)
 
   const orgReport = (await call(base, '/api/admin/org-stats', { cookie: orgACookie })).body
   assert.equal(orgReport.totals.quizRuns, 1)

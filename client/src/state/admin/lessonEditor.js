@@ -5,7 +5,6 @@ import { BANDS, EMPTY_GROUPS } from '../../lib/bands.js'
 import {
   VIDEO_TYPES,
   emptyPack,
-  initialGroups,
   normalizeLoadedQuestions,
   packFromServer,
   packStatus,
@@ -13,8 +12,12 @@ import {
 } from '../../lib/lessonDrafts.js'
 import { dropStatsCache } from './platformStats.js'
 
+function pickBand(value) {
+  return BANDS.some((item) => item.id === value) ? value : ''
+}
+
 // Редактор урока. После первого сохранения урок обновляется по savedId, а новый адрес подменяет /new.
-export function useLessonEditor(id, navigate, initialSectionId = '', initialBand = '') {
+export function useLessonEditor(id, navigate, initialSectionId = '', initialBand = '', defaultRegionId = null) {
   const location = useLocation()
   const isNew = !id
   const [title, setTitle] = useState('')
@@ -23,7 +26,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
   const [format, setFormat] = useState('video')
   const [sections, setSections] = useState([])
   const [sectionId, setSectionId] = useState(initialSectionId)
-  const [groups, setGroups] = useState(() => initialGroups(initialBand))
+  const [band, setBandState] = useState(() => pickBand(initialBand) || BANDS[0].id)
   const [packs, setPacks] = useState(() => ({ ru: emptyPack(), kk: emptyPack() }))
   const savedId = useRef(id || null)
   const blobsRef = useRef({ ru: '', kk: '' })
@@ -31,6 +34,8 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
   const [notice, setNotice] = useState('')
   const [ready, setReady] = useState(isNew)
   const [saving, setSaving] = useState(false)
+  const [editable, setEditable] = useState(true)
+  const [lessonRegionId, setLessonRegionId] = useState(defaultRegionId || null)
   const [uploadProgress, setUploadProgress] = useState(null)
   const [uploadingLang, setUploadingLang] = useState('')
 
@@ -52,20 +57,39 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     }))
   }
 
+  function setBand(nextBand) {
+    const valid = pickBand(nextBand) || BANDS[0].id
+    setBandState(valid)
+    setSectionId((current) => {
+      if (!current) return ''
+      const matched = sections.find((item) => item.id === current)
+      return matched?.band && matched.band !== valid ? '' : current
+    })
+  }
+
   useEffect(() => {
     savedId.current = id || null
     let alive = true
     setError('')
     setNotice(location.state?.notice || '')
     revokeBlobs()
-    api.lessonSections().then((data) => { if (alive) setSections(data.sections) }).catch((err) => { if (alive) setError(err.message) })
+    api.lessonSections().then((data) => {
+      if (!alive) return
+      setSections(data.sections)
+      if (isNew && initialSectionId) {
+        const matched = data.sections.find((item) => item.id === initialSectionId)
+        if (matched?.band) setBandState(matched.band)
+      }
+    }).catch((err) => { if (alive) setError(err.message) })
     if (isNew) {
       setTitle('')
       setTitleKk('')
       setContentLang('ru')
       setFormat('video')
+      setEditable(true)
+      setLessonRegionId(defaultRegionId || null)
       setSectionId(initialSectionId)
-      setGroups(initialGroups(initialBand))
+      setBandState(pickBand(initialBand) || BANDS[0].id)
       setPacks({ ru: emptyPack(), kk: emptyPack() })
       setReady(true)
       return () => { alive = false }
@@ -73,6 +97,8 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     setReady(false)
     api.lesson(id).then((lesson) => {
       if (!alive) return
+      setEditable(lesson.editable !== false)
+      setLessonRegionId(lesson.regionId || null)
       const ruPack = lesson.packs?.ru || {
         title: lesson.title,
         slides: lesson.slides,
@@ -88,8 +114,11 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       setTitle(ruPack.title ?? '')
       setTitleKk(kkPack.title ?? '')
       setFormat(lesson.format === 'video' ? 'video' : 'slides')
-      if (lesson.section?.id) setSectionId(lesson.section.id)
-      setGroups({ ...EMPTY_GROUPS, ...(lesson.groups || {}) })
+      setSectionId(lesson.section?.id || '')
+      const lessonBand = pickBand(lesson.section?.band)
+        || BANDS.find((item) => lesson.groups?.[item.id])?.id
+        || BANDS[0].id
+      setBandState(lessonBand)
       setPacks({
         ru: packFromServer(lesson.id, 'ru', ruPack),
         kk: packFromServer(lesson.id, 'kk', kkPack),
@@ -101,7 +130,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     // Сообщение после сохранения читается один раз. Сброс history state не должен
     // заново грузить урок и стирать его.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, isNew, initialSectionId, initialBand, revokeBlobs])
+  }, [id, isNew, initialSectionId, initialBand, defaultRegionId, revokeBlobs])
 
   useEffect(() => {
     if (!location.state?.notice) return
@@ -257,12 +286,17 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       setError('Заполните хотя бы одно название (на русском или казахском)')
       return
     }
+    if (!band) {
+      setError('Выберите возрастную группу')
+      return
+    }
     if (!sectionId) {
       setError('Сначала выберите раздел')
       return
     }
-    if (!BANDS.some((band) => groups[band.id])) {
-      setError('Отметьте хотя бы одну группу')
+    const chosenSection = sections.find((item) => item.id === sectionId)
+    if (chosenSection?.band && chosenSection.band !== band) {
+      setError('Раздел относится к другой возрастной группе')
       return
     }
     if (statuses.ru === 'partial') {
@@ -277,12 +311,13 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       setError('Заполните хотя бы одну языковую версию (русскую или казахскую)')
       return
     }
+    const targetBand = chosenSection?.band || band
     const body = {
       title,
       titleKk,
       format,
       sectionId,
-      groups,
+      groups: { ...EMPTY_GROUPS, [targetBand]: true },
       questions: statuses.ru === 'ready' ? packs.ru.questions : [],
       questionsKk: statuses.kk === 'ready' ? packs.kk.questions : [],
     }
@@ -316,12 +351,10 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
           kk: packFromServer(latest.id, 'kk', latest.packs.kk, stamp),
         })
       }
-      if (lesson.extraGroups?.length) await api.copyLessonGroups(lesson.id, lesson.extraGroups)
-      if (latest?.groups) setGroups({ ...EMPTY_GROUPS, ...latest.groups })
+      const savedBand = pickBand(latest?.section?.band) || targetBand
+      setBandState(savedBand)
       dropStatsCache()
-      const message = (lesson.extraGroups?.length || 0) > 0
-        ? `Создано отдельных уроков: ${1 + lesson.extraGroups.length}`
-        : 'Урок сохранён'
+      const message = 'Урок сохранён'
       if (isNew) navigate(`/admin/materials/${lesson.id}`, { replace: true, state: { notice: message } })
       else setNotice(message)
     } catch (err) {
@@ -337,7 +370,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     try {
       await api.deleteLesson(id)
       dropStatsCache()
-      navigate('/admin/materials')
+      navigate(`/admin/materials?band=${encodeURIComponent(band)}`)
     } catch (err) {
       setError(err.message)
     }
@@ -356,8 +389,8 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     sections,
     sectionId,
     setSectionId,
-    groups,
-    setGroups,
+    band,
+    setBand,
     slides,
     setSlides,
     videoName,
@@ -372,6 +405,8 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     error,
     notice,
     ready,
+    editable,
+    lessonRegionId,
     patchSlide,
     moveSlide,
     upload,

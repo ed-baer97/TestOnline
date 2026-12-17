@@ -149,7 +149,7 @@ test('регион видит своих, организация собирае�
   }
 })
 
-test('суперадмин и регистрация по списку ФИО с автогенерацией логина и пароля', async () => {
+test('жёсткое разделение, ведущие и регистрация списком ФИО с автогенерацией логина и пароля', async () => {
   const admin = await import('../src/services/admin/index.js')
   const { authenticate, ensureSuperAdmin } = await import('../src/services/accounts.js')
   const root = await ensureSuperAdmin()
@@ -165,20 +165,25 @@ test('суперадмин и регистрация по списку ФИО с
     name: 'Колледж №1',
     groups: { grades_10_11: true, students: true },
   })
+  const orgAdmin = await admin.createOrgAdmin(regional, {
+    login: 'zko.org',
+    password: 'secret1',
+    displayName: 'Марат',
+    organizationId: college.id,
+  })
 
-  const targets = await admin.learnerTargets(root)
-  assert.ok(targets.regions.some((item) => item.id === region.id))
-  assert.ok(targets.organizations.some((item) => item.id === college.id))
-  await assert.rejects(() => admin.learnerTargets(regional), (error) => error.status === 403)
+  await assert.rejects(() => admin.listOrganizations(root), (error) => error.status === 403)
+  await assert.rejects(() => admin.structure(root), (error) => error.status === 403)
+  await assert.rejects(() => admin.listLearners(root, {}), (error) => error.status === 403)
+  await assert.rejects(() => admin.createTrack(root, { name: '1 курс' }), (error) => error.status === 403)
 
-  const track = await admin.createTrack(root, { organizationId: college.id, name: '1 курс' })
-  const group = await admin.createClass(root, { organizationId: college.id, trackId: track.id, name: 'П-11' })
-  const eleventh = await admin.createClass(root, { organizationId: college.id, grade: 11, name: '11а' })
-  const tree = await admin.structure(root, college.id)
+  const track = await admin.createTrack(orgAdmin, { name: '1 курс' })
+  const group = await admin.createClass(orgAdmin, { trackId: track.id, name: 'П-11' })
+  const eleventh = await admin.createClass(orgAdmin, { grade: 11, name: '11а' })
+  const tree = await admin.structure(orgAdmin)
   assert.equal(tree.organization.id, college.id)
 
-  const single = await admin.createLearner(root, {
-    organizationId: college.id,
+  const single = await admin.createLearner(orgAdmin, {
     classId: eleventh.id,
     displayName: 'Иванов Иван Иванович',
     login: '',
@@ -188,8 +193,7 @@ test('суперадмин и регистрация по списку ФИО с
   assert.match(single.password, /^[a-z0-9]{8}$/)
   assert.equal((await authenticate(single.login, single.password)).role, 'learner')
 
-  const bulk = await admin.importLearnersList(root, {
-    organizationId: college.id,
+  const bulk = await admin.importLearnersList(orgAdmin, {
     classId: group.id,
     text: [
       'ФИО',
@@ -212,18 +216,17 @@ test('суперадмин и регистрация по списку ФИО с
   sheet.addRow(['Фамилия', 'Имя', 'Отчество'])
   sheet.addRow(['Петров', 'Пётр', 'Петрович'])
   sheet.addRow(['Иванов', 'Иван', 'Олегович'])
-  const imported = await admin.importLearners(root, Buffer.from(await book.xlsx.writeBuffer()), {
-    organizationId: college.id,
+  const imported = await admin.importLearners(orgAdmin, Buffer.from(await book.xlsx.writeBuffer()), {
     classId: group.id,
   })
   assert.equal(imported.created, 2)
   assert.deepEqual(imported.learners.map((item) => item.login), ['petrov.petr', 'ivanov.ivan3'])
 
-  const listed = await admin.listLearners(root, { organizationId: college.id })
+  const listed = await admin.listLearners(orgAdmin)
   assert.equal(listed.total, 6)
-  const updated = await admin.updateLearner(root, single.id, { displayName: 'Иванов И.', classId: group.id, password: '' })
+  const updated = await admin.updateLearner(orgAdmin, single.id, { displayName: 'Иванов И.', classId: group.id, password: '' })
   assert.equal(updated.displayName, 'Иванов И.')
   assert.equal(updated.classLabel, 'П-11 · 1 курс')
-  await admin.deleteLearner(root, single.id)
-  assert.equal((await admin.listLearners(root, { organizationId: college.id })).total, 5)
+  await admin.deleteLearner(orgAdmin, single.id)
+  assert.equal((await admin.listLearners(orgAdmin)).total, 5)
 })

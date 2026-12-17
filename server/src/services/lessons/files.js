@@ -79,11 +79,12 @@ export async function migrateLessonFiles() {
   return moved
 }
 
-export async function claimImportedFile(fileId, lessonId, owned) {
+export async function claimImportedFile(fileId, lessonId, owned, actor = null) {
   if (typeof fileId !== 'string' || !fileId) return ''
   if (owned.has(fileId)) return fileId
   const row = await lessonFilesRepo.findLessonFileOwner(fileId)
   if (!row || !String(row.lesson_id).startsWith('import:')) return ''
+  if (actor && actor.role !== 'super' && !String(row.lesson_id).startsWith(`import:${actor.id}:`)) return ''
   await lessonFilesRepo.moveLessonFile(fileId, lessonId)
   invalidateFileCache(fileId)
   owned.add(fileId)

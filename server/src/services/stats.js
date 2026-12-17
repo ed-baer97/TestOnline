@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import * as resultsRepo from '../repositories/results.js'
 import { invalidateStatsCache } from './admin/platformStats.js'
-import { getQuiz, listQuizzes } from './quizzes.js'
+import { getQuiz, getQuizForActor, listQuizzes } from './quizzes.js'
 
 export async function saveResult({ userId, quizId, quizTitle, code, players, startedAt, access, organizationId, classId, band }) {
   await resultsRepo.insertResult({
@@ -87,10 +87,7 @@ export async function statsOverview(userId) {
   }
 }
 
-export async function quizStats(userId, quizId) {
-  const quiz = await getQuiz(quizId, userId)
-  if (!quiz) return null
-  const results = await resultsRepo.listResults(userId, quizId)
+function buildQuizStats(quiz, results) {
   const questions = new Map()
   const order = []
   const bucketFor = (key, text) => {
@@ -144,4 +141,21 @@ export async function quizStats(userId, quizId) {
       })),
     })),
   }
+}
+
+export async function quizStats(userId, quizId) {
+  const quiz = await getQuiz(quizId, userId)
+  if (!quiz) return null
+  const results = await resultsRepo.listResults(userId, quizId)
+  return buildQuizStats(quiz, results)
+}
+
+export async function quizStatsForActor(actor, quizId) {
+  const quiz = await getQuizForActor(quizId, actor)
+  if (!quiz) return null
+  let results
+  if (actor?.role === 'host') results = await resultsRepo.listResults(actor.id, quizId)
+  else if (actor?.role === 'regional') results = await resultsRepo.listResultsByQuizInRegion(quizId, actor.regionId)
+  else results = await resultsRepo.listResultsByQuiz(quizId)
+  return buildQuizStats(quiz, results)
 }

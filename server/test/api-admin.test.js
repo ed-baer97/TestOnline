@@ -125,7 +125,11 @@ test('админка по HTTP: регионы, организации, клас
   assert.equal(renamedOrg.body.groups.grades_1_4, true)
   expectError(await mang('/api/admin/organizations/missing', { method: 'PATCH', json: { name: 'Х', groups: {} } }), 404, 'Организация не найдена')
   expectError(await su('/api/admin/organizations'), 403, 'Недостаточно прав')
-  expectError(await su(`/api/admin/regions/${regionId}`, { method: 'DELETE' }), 400, 'Сначала удалите организации и администраторов этого региона')
+  expectError(await su('/api/admin/districts'), 403, 'Недостаточно прав')
+  expectError(await su('/api/admin/org-admins'), 403, 'Недостаточно прав')
+  expectError(await su('/api/admin/structure'), 403, 'Недостаточно прав')
+  expectError(await su('/api/admin/learners'), 403, 'Недостаточно прав')
+  expectError(await su(`/api/admin/regions/${regionId}`, { method: 'DELETE' }), 400, 'Сначала удалите организации, администраторов и ведущих этого региона')
 
   const orgAdmin = await mang('/api/admin/org-admins', { method: 'POST', json: { login: 'school3', password: 'secret1', displayName: 'Мадина', organizationId: orgId } })
   assert.equal(orgAdmin.status, 201)
@@ -337,7 +341,7 @@ test('админка по HTTP: регионы, организации, клас
   assert.deepEqual((await su('/api/admin/regions')).body.regions.map((item) => item.name), ['Атырауская область'])
 })
 
-test('массовая регистрация по ФИО, автологины, экспорт Excel и доступ суперадмина', async (t) => {
+test('массовая регистрация по ФИО, автологины, экспорт Excel и жёсткое разделение для суперадмина', async (t) => {
   const server = await startServer()
   t.after(() => server.close())
   const { base } = server
@@ -351,7 +355,8 @@ test('массовая регистрация по ФИО, автологины,
     json: { login: 'aktobe.reg', password: 'secret1', displayName: 'Асет', regionId: region.id },
   })).body
   assert.ok(regional.id)
-  const reg = as(await login(base, 'aktobe.reg', 'secret1'))
+  const regCookie = await login(base, 'aktobe.reg', 'secret1')
+  const reg = as(regCookie)
   const school = (await reg('/api/admin/organizations', {
     method: 'POST',
     json: { name: 'Школа №7', groups: { grades_5_9: true, students: true } },
@@ -363,22 +368,22 @@ test('массовая регистрация по ФИО, автологины,
   assert.ok(orgAdmin.id)
   const org = as(await login(base, 'school7', 'secret1'))
 
-  expectError(await reg('/api/admin/learners/targets'), 403, 'Недостаточно прав')
-  const targets = await su('/api/admin/learners/targets')
-  assert.equal(targets.status, 200)
-  assert.ok(targets.body.regions.some((item) => item.id === region.id))
-  assert.ok(targets.body.organizations.some((item) => item.id === school.id))
+  // Суперадмин не управляет школами, классами и учениками.
+  expectError(await su('/api/admin/organizations', { method: 'POST', json: { name: 'Запрет', groups: { grades_5_9: true } } }), 403, 'Недостаточно прав')
+  expectError(await su('/api/admin/classes', { method: 'POST', json: { grade: 7, name: '7а' } }), 403, 'Недостаточно прав')
+  expectError(await su('/api/admin/learners/template?mode=fio'), 403, 'Недостаточно прав')
+  expectError(await su('/api/admin/learners/bulk', { method: 'POST', json: { classId: 'x', text: 'Иванов Иван' } }), 403, 'Недостаточно прав')
 
-  const klass = (await su('/api/admin/classes', {
+  const klass = (await org('/api/admin/classes', {
     method: 'POST',
-    json: { organizationId: school.id, grade: 7, name: '7а' },
+    json: { grade: 7, name: '7а' },
   })).body
   assert.equal(klass.name, '7а')
-  const tree = await su(`/api/admin/structure?organizationId=${school.id}`)
+  const tree = await org('/api/admin/structure')
   assert.equal(tree.status, 200)
   assert.equal(tree.body.organization.id, school.id)
 
-  const fioTpl = await su('/api/admin/learners/template?mode=fio')
+  const fioTpl = await org('/api/admin/learners/template?mode=fio')
   assert.equal(fioTpl.status, 200)
   assert.equal(fioTpl.headers.get('content-disposition'), 'attachment; filename="spisok-fio-shablon.xlsx"')
   const tplBook = new ExcelJS.Workbook()
@@ -387,12 +392,11 @@ test('массовая регистрация по ФИО, автологины,
   expectError(await reg('/api/admin/learners/template?mode=fio'), 403, 'Недостаточно прав')
 
   assert.equal((await call(base, '/api/admin/learners/bulk', { method: 'POST', json: { classId: klass.id, text: 'А' } })).status, 401)
-  expectError(await reg('/api/admin/learners/bulk', { method: 'POST', json: { organizationId: school.id, classId: klass.id, text: 'Иванов Иван' } }), 403, 'Недостаточно прав')
+  expectError(await reg('/api/admin/learners/bulk', { method: 'POST', json: { classId: klass.id, text: 'Иванов Иван' } }), 403, 'Недостаточно прав')
 
-  const bulk = await su('/api/admin/learners/bulk', {
+  const bulk = await org('/api/admin/learners/bulk', {
     method: 'POST',
     json: {
-      organizationId: school.id,
       classId: klass.id,
       text: '1. Нұрланов Ернар\n2. Нұрланов Ернар\n3. Смирнова Мария',
     },
@@ -408,8 +412,9 @@ test('массовая регистрация по ФИО, автологины,
   })
   assert.equal(learnerLogin.status, 200)
   assert.equal(learnerLogin.body.role, 'learner')
-  const pupil = as(learnerLogin.headers.get('set-cookie').split(';')[0])
-  expectError(await pupil('/api/admin/learners/targets'), 403, 'Недостаточно прав')
+  const learnerCookie = learnerLogin.headers.get('set-cookie').split(';')[0]
+  const pupil = as(learnerCookie)
+  expectError(await pupil('/api/admin/learners'), 403, 'Недостаточно прав')
 
   const book = new ExcelJS.Workbook()
   const sheet = book.addWorksheet('ФИО')
@@ -425,54 +430,71 @@ test('массовая регистрация по ФИО, автологины,
   assert.equal(imported.body.created, 2)
   assert.deepEqual(imported.body.learners.map((item) => item.login), ['smirnova.mariya2', 'akhmetova.zarina'])
 
-  const single = await su('/api/admin/learners', {
+  const single = await org('/api/admin/learners', {
     method: 'POST',
-    json: { organizationId: school.id, classId: klass.id, displayName: 'Серік Дамир', login: '', password: '' },
+    json: { classId: klass.id, displayName: 'Серік Дамир', login: '', password: '' },
   })
   assert.equal(single.status, 201)
   assert.equal(single.body.login, 'serik.damir')
   assert.match(single.body.password, /^[a-z0-9]{8}$/)
 
-  const exported = await su('/api/admin/learners/export', {
+  const exported = await org('/api/admin/learners/export', {
     method: 'POST',
-    json: { organizationName: 'Школа №7', lang: 'ru', learners: bulk.body.learners },
+    json: { lang: 'ru', learners: bulk.body.learners },
   })
   assert.equal(exported.status, 200)
   assert.equal(exported.headers.get('content-type'), XLSX)
   const expBook = new ExcelJS.Workbook()
   await expBook.xlsx.load(exported.buffer)
-  assert.deepEqual(expBook.worksheets[0].getRow(1).values.slice(1), ['Организация', 'Класс', 'ФИО', 'Логин', 'Пароль'])
-  assert.equal(expBook.worksheets[0].getRow(2).getCell(4).value, 'nurlanov.ernar')
+  assert.deepEqual(expBook.worksheets[0].getRow(1).values.slice(1), ['Класс', 'ФИО', 'Логин', 'Пароль'])
+  assert.equal(expBook.worksheets[0].getRow(2).getCell(3).value, 'nurlanov.ernar')
   expectError(await reg('/api/admin/learners/export', { method: 'POST', json: { learners: bulk.body.learners } }), 403, 'Недостаточно прав')
 
-  const list = await su(`/api/admin/learners?organizationId=${school.id}`)
+  const list = await org('/api/admin/learners')
   assert.equal(list.status, 200)
   assert.equal(list.body.total, 6)
-  const patched = await su(`/api/admin/learners/${single.body.id}`, {
+  const patched = await org(`/api/admin/learners/${single.body.id}`, {
     method: 'PATCH',
     json: { displayName: 'Серік Дамир М.', classId: klass.id },
   })
   assert.equal(patched.status, 200)
   assert.equal(patched.body.displayName, 'Серік Дамир М.')
-  const deleted = await su(`/api/admin/learners/${single.body.id}`, { method: 'DELETE' })
+  const deleted = await org(`/api/admin/learners/${single.body.id}`, { method: 'DELETE' })
   assert.deepEqual(deleted.body, { ok: true })
+
+  // Удаление ученика и регионального админа сразу сбрасывает кеш профиля.
+  assert.equal((await call(base, '/api/me', { cookie: learnerCookie })).body.ok, true)
+  assert.equal((await org(`/api/admin/learners/${bulk.body.learners[0].id}`, { method: 'DELETE' })).status, 200)
+  assert.deepEqual((await call(base, '/api/me', { cookie: learnerCookie })).body, { ok: false })
+  assert.equal((await call(base, '/api/me', { cookie: regCookie })).body.ok, true)
+  assert.equal((await su(`/api/admin/regional-admins/${regional.id}`, { method: 'DELETE' })).status, 200)
+  assert.deepEqual((await call(base, '/api/me', { cookie: regCookie })).body, { ok: false })
 })
 
-test('суперглавный добавляет школы региона вручную и из Excel', async (t) => {
+test('админ региона добавляет школы вручную и из Excel, а super и regional управляют ведущими', async (t) => {
   const server = await startServer()
   t.after(() => server.close())
   const { base } = server
   const root = await login(base, 'root', 'rootpass')
-  const region = (await call(base, '/api/admin/regions', {
+  const as = (cookie) => (path, options = {}) => call(base, path, { ...options, cookie })
+  const su = as(root)
+
+  const regionA = (await su('/api/admin/regions', { method: 'POST', json: { name: 'Костанайская область' } })).body
+  const regionB = (await su('/api/admin/regions', { method: 'POST', json: { name: 'Павлодарская область' } })).body
+  await su('/api/admin/regional-admins', {
     method: 'POST',
-    cookie: root,
-    json: { name: 'Актюбинская область' },
-  })).body
-  const manual = await call(base, '/api/admin/organizations', {
+    json: { login: 'aktobe.adm', password: 'secret1', displayName: 'Асет', regionId: regionA.id },
+  })
+  await su('/api/admin/regional-admins', {
     method: 'POST',
-    cookie: root,
+    json: { login: 'atyrau.adm', password: 'secret1', displayName: 'Ерлан', regionId: regionB.id },
+  })
+  const regA = as(await login(base, 'aktobe.adm', 'secret1'))
+  const regB = as(await login(base, 'atyrau.adm', 'secret1'))
+
+  const manual = await regA('/api/admin/organizations', {
+    method: 'POST',
     json: {
-      regionId: region.id,
       name: 'Школа №1',
       nameKk: '№1 мектеп',
       groups: { grades_1_4: true, grades_5_9: true, grades_10_11: true },
@@ -487,9 +509,9 @@ test('суперглавный добавляет школы региона вр
   sheet.addRow(['Школа №1', '', 'Алгинский район'])
   sheet.addRow(['Лицей №2', '№2 лицей', 'Алгинский район'])
   const buffer = Buffer.from(await book.xlsx.writeBuffer())
-  const imported = await call(base, `/api/admin/organizations/import?regionId=${region.id}`, {
+  expectError(await su('/api/admin/organizations/import', { method: 'POST', body: buffer, headers: { 'Content-Type': 'application/octet-stream' } }), 403, 'Недостаточно прав')
+  const imported = await regA('/api/admin/organizations/import', {
     method: 'POST',
-    cookie: root,
     body: buffer,
     headers: { 'Content-Type': 'application/octet-stream' },
   })
@@ -497,8 +519,67 @@ test('суперглавный добавляет школы региона вр
   assert.equal(imported.body.created, 1)
   assert.equal(imported.body.skipped, 1)
 
-  const list = await call(base, `/api/admin/organizations?regionId=${region.id}`, { cookie: root })
+  const list = await regA('/api/admin/organizations')
   assert.equal(list.status, 200)
   assert.equal(list.body.organizations.length, 2)
   assert.equal(list.body.organizations.find((item) => item.name === 'Лицей №2').districtName, 'Алгинский район')
+
+  // CRUD ведущих (выездных лекторов) для super и regional.
+  const hostBySuper = await su('/api/admin/hosts', {
+    method: 'POST',
+    json: { login: 'lector.a', password: 'secret1', displayName: 'Лектор А', regionId: regionA.id },
+  })
+  assert.equal(hostBySuper.status, 201)
+  assert.equal(hostBySuper.body.role, 'host')
+  assert.equal(hostBySuper.body.regionId, regionA.id)
+
+  const hostByReg = await regB('/api/admin/hosts', {
+    method: 'POST',
+    json: { login: 'lector.b', password: 'secret1', displayName: 'Лектор Б', regionId: regionA.id },
+  })
+  assert.equal(hostByReg.status, 201)
+  // Админ региона Б всегда привязывает ведущего к своему региону Б.
+  assert.equal(hostByReg.body.regionId, regionB.id)
+
+  assert.deepEqual((await regA('/api/admin/hosts')).body.hosts.map((item) => item.login), ['lector.a'])
+  assert.equal((await su('/api/admin/hosts')).body.hosts.length, 2)
+  assert.deepEqual((await su(`/api/admin/hosts?regionId=${regionB.id}`)).body.hosts.map((item) => item.login), ['lector.b'])
+
+  // Изоляция между регионами при правке/удалении ведущего.
+  expectError(await regB(`/api/admin/hosts/${hostBySuper.body.id}`, { method: 'PATCH', json: { displayName: 'Хак' } }), 404, 'Ведущий не найден')
+  expectError(await regB(`/api/admin/hosts/${hostBySuper.body.id}`, { method: 'DELETE' }), 404, 'Ведущий не найден')
+
+  const updatedHost = await regA(`/api/admin/hosts/${hostBySuper.body.id}`, {
+    method: 'PATCH',
+    json: { displayName: 'Лектор А2', password: 'secret2' },
+  })
+  assert.equal(updatedHost.status, 200)
+  assert.equal(updatedHost.body.displayName, 'Лектор А2')
+  const hostCookie = await login(base, 'lector.a', 'secret2')
+  assert.equal((await call(base, '/api/me', { cookie: hostCookie })).body.role, 'host')
+  const hostQuiz = (await call(base, '/api/quizzes', {
+    method: 'POST',
+    cookie: hostCookie,
+    json: { title: 'Квиз лектора', questions: [{ text: '2+2?', timeLimit: 20, correctIndex: 0, options: [{ text: '4' }, { text: '5' }] }] },
+  })).body
+  assert.equal((await su(`/api/admin/hosts/${hostBySuper.body.id}`, { method: 'DELETE' })).status, 200)
+  assert.equal((await call(base, `/api/quizzes/${hostQuiz.id}`, { cookie: hostCookie })).status, 401)
+
+  // Нельзя удалить регион Б, пока в нём есть ведущий или районы/материалы региона.
+  const regBDistrict = (await regB('/api/admin/districts', { method: 'POST', json: { name: 'Индерский район' } })).body
+  assert.ok(regBDistrict.id)
+  await su(`/api/admin/regional-admins/${(await su('/api/admin/regional-admins')).body.admins.find((a) => a.login === 'atyrau.adm').id}`, { method: 'DELETE' })
+  expectError(await su(`/api/admin/regions/${regionB.id}`, { method: 'DELETE' }), 400, 'Сначала удалите организации, администраторов и ведущих этого региона')
+  assert.deepEqual((await su(`/api/admin/hosts/${hostByReg.body.id}`, { method: 'DELETE' })).body, { ok: true })
+  expectError(await su(`/api/admin/regions/${regionB.id}`, { method: 'DELETE' }), 400, 'Сначала удалите районы, уроки, разделы и квизы этого региона')
+  // После удаления района удаляется и сам регион.
+  await su('/api/admin/regional-admins', {
+    method: 'POST',
+    json: { login: 'atyrau.adm2', password: 'secret1', displayName: 'Ерлан 2', regionId: regionB.id },
+  })
+  const regB2 = as(await login(base, 'atyrau.adm2', 'secret1'))
+  assert.equal((await regB2(`/api/admin/districts/${regBDistrict.id}`, { method: 'DELETE' })).status, 200)
+  const atyrau2 = (await su('/api/admin/regional-admins')).body.admins.find((a) => a.login === 'atyrau.adm2')
+  assert.equal((await su(`/api/admin/regional-admins/${atyrau2.id}`, { method: 'DELETE' })).status, 200)
+  assert.deepEqual((await su(`/api/admin/regions/${regionB.id}`, { method: 'DELETE' })).body, { ok: true })
 })

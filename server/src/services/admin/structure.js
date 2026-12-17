@@ -6,11 +6,11 @@ import { cleanLabel, sameText } from '../../domain/text.js'
 import * as classesRepo from '../../repositories/classes.js'
 import * as tracksRepo from '../../repositories/tracks.js'
 import * as usersRepo from '../../repositories/users.js'
-import { clearUserCache } from '../accounts.js'
+import { clearUserCache, invalidateRegisterOptionsCache } from '../accounts.js'
 import { mustOrg, resolveTargetOrgId } from './scope.js'
 
-export async function structure(actor, requestedOrgId = null) {
-  const orgId = await resolveTargetOrgId(actor, requestedOrgId)
+export async function structure(actor) {
+  const orgId = await resolveTargetOrgId(actor)
   const org = await mustOrg(orgId)
   const mapped = await classesRepo.listOrganizationClasses(org.id)
   const tracks = await tracksRepo.listTracks(org.id)
@@ -51,7 +51,7 @@ function assertUniqueClass(rows, name, exceptId) {
 }
 
 export async function createTrack(actor, input) {
-  const orgId = await resolveTargetOrgId(actor, input?.organizationId)
+  const orgId = await resolveTargetOrgId(actor)
   const org = await mustOrg(orgId)
   if (!org.groups.students) fail('В организации не отмечены студенты')
   const name = cleanLabel(input?.name, 2, 40, 'Название курса')
@@ -59,38 +59,37 @@ export async function createTrack(actor, input) {
   if (rows.some((row) => sameText(row.name, name))) fail('Такой курс уже есть', 409)
   const id = crypto.randomUUID()
   await tracksRepo.insertTrack({ id, organizationId: org.id, name, createdAt: new Date().toISOString() })
+  invalidateRegisterOptionsCache()
   return { id, name }
 }
 
 export async function updateTrack(actor, id, input) {
-  assertRole(actor, 'org', 'super')
-  const current = actor.role === 'super'
-    ? await tracksRepo.findTrackById(id)
-    : await tracksRepo.findTrack(id, actor.organizationId)
+  assertRole(actor, 'org')
+  const current = await tracksRepo.findTrack(id, actor.organizationId)
   if (!current) fail('Курс не найден', 404)
-  const orgId = current.organization_id || actor.organizationId
+  const orgId = actor.organizationId
   const name = cleanLabel(input?.name, 2, 40, 'Название курса')
   const rows = await tracksRepo.listTracks(orgId)
   if (rows.some((row) => row.id !== id && sameText(row.name, name))) fail('Такой курс уже есть', 409)
   await tracksRepo.renameTrack(id, name)
   clearUserCache()
+  invalidateRegisterOptionsCache()
   return { id, name }
 }
 
 export async function deleteTrack(actor, id) {
-  assertRole(actor, 'org', 'super')
-  const current = actor.role === 'super'
-    ? await tracksRepo.findTrackById(id)
-    : await tracksRepo.findTrack(id, actor.organizationId)
+  assertRole(actor, 'org')
+  const current = await tracksRepo.findTrack(id, actor.organizationId)
   if (!current) fail('Курс не найден', 404)
   const classes = await classesRepo.countTrackClasses(id)
   if (classes) fail('Сначала удалите группы этого курса')
   await tracksRepo.deleteTrack(id)
   clearUserCache()
+  invalidateRegisterOptionsCache()
 }
 
 export async function createClass(actor, input) {
-  const orgId = await resolveTargetOrgId(actor, input?.organizationId)
+  const orgId = await resolveTargetOrgId(actor)
   const org = await mustOrg(orgId)
   const name = cleanLabel(input?.name, 1, 20, 'Название класса')
   if (input?.trackId) {
@@ -100,6 +99,7 @@ export async function createClass(actor, input) {
     assertUniqueClass(await classesRepo.listTrackClassNames(org.id, input.trackId), name)
     const id = crypto.randomUUID()
     await classesRepo.insertTrackClass({ id, organizationId: org.id, trackId: input.trackId, name, createdAt: new Date().toISOString() })
+    invalidateRegisterOptionsCache()
     return { id, name, band: 'students', trackId: input.trackId }
   }
   const grade = Number(input?.grade)
@@ -109,32 +109,31 @@ export async function createClass(actor, input) {
   assertUniqueClass(await classesRepo.listGradeClassNames(org.id, band.id, grade), name)
   const id = crypto.randomUUID()
   await classesRepo.insertGradeClass({ id, organizationId: org.id, band: band.id, grade, name, createdAt: new Date().toISOString() })
+  invalidateRegisterOptionsCache()
   return { id, name, band: band.id, grade }
 }
 
 export async function updateClass(actor, id, input) {
-  assertRole(actor, 'org', 'super')
-  const current = actor.role === 'super'
-    ? await classesRepo.findClassById(id)
-    : await classesRepo.findClass(id, actor.organizationId)
+  assertRole(actor, 'org')
+  const current = await classesRepo.findClass(id, actor.organizationId)
   if (!current) fail('Класс не найден', 404)
-  const orgId = current.organization_id || actor.organizationId
+  const orgId = actor.organizationId
   const name = cleanLabel(input?.name, 1, 20, 'Название класса')
   if (current.track_id) assertUniqueClass(await classesRepo.listTrackClassNames(orgId, current.track_id), name, id)
   else assertUniqueClass(await classesRepo.listGradeClassNames(orgId, current.band, current.grade), name, id)
   await classesRepo.renameClass(id, name)
   clearUserCache()
+  invalidateRegisterOptionsCache()
   return { id, name }
 }
 
 export async function deleteClass(actor, id) {
-  assertRole(actor, 'org', 'super')
-  const current = actor.role === 'super'
-    ? await classesRepo.findClassById(id)
-    : await classesRepo.findClassId(id, actor.organizationId)
+  assertRole(actor, 'org')
+  const current = await classesRepo.findClassId(id, actor.organizationId)
   if (!current) fail('Класс не найден', 404)
   const learners = await usersRepo.countLearnersInClass(id)
   if (learners) fail('В классе есть тестируемые. Сначала переведите или удалите их')
   await classesRepo.deleteClass(id)
   clearUserCache()
+  invalidateRegisterOptionsCache()
 }

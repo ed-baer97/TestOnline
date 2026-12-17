@@ -171,12 +171,16 @@ export function UserEditorForm({
   const [password, setPassword] = useState('')
   const [saving, setSaving] = useState(false)
 
+  const hasTarget = Boolean(targetKey && renderTargetOptions)
+
   async function save(event) {
     event.preventDefault()
     onError('')
     setSaving(true)
     try {
-      await onSave({ displayName, [targetKey]: targetId, password })
+      const body = { displayName, password }
+      if (hasTarget) body[targetKey] = targetId
+      await onSave(body)
       setPassword('')
       await onDone()
     } catch (err) {
@@ -192,12 +196,14 @@ export function UserEditorForm({
         {t(nameLabel)}
         <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
       </label>
-      <label>
-        {t(targetLabel)}
-        <select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
-          {renderTargetOptions()}
-        </select>
-      </label>
+      {hasTarget && (
+        <label>
+          {t(targetLabel)}
+          <select value={targetId} onChange={(event) => setTargetId(event.target.value)}>
+            {renderTargetOptions()}
+          </select>
+        </label>
+      )}
       <label>
         {t('Новый пароль')}
         <input

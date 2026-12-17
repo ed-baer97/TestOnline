@@ -30,11 +30,14 @@ export function Organizations({ me }) {
     notice,
     editing,
     setEditing,
+    importing,
     create,
     remove,
     addDistrict,
     removeDistrict,
     seedCatalog,
+    downloadSchoolsTemplate,
+    uploadSchools,
     saveOrganization,
     organizationSaved,
   } = useOrganizations()
@@ -68,6 +71,9 @@ export function Organizations({ me }) {
             {canSeedMangystau && (
               <button className="ghost" type="button" onClick={seedCatalog}>{t('Загрузить районы и школы Мангистау')}</button>
             )}
+            <button className="ghost" type="button" onClick={() => setDrawer('import')}>
+              {t('Загрузить Excel')}
+            </button>
             <button className="ghost" type="button" onClick={() => setDrawer('districts')}>
               {t('Районы')} ({districts.length})
             </button>
@@ -203,6 +209,29 @@ export function Organizations({ me }) {
         </div>
       </Drawer>
 
+      <Drawer open={drawer === 'import'} onClose={() => setDrawer('')} title={t('Загрузить школы')}>
+        <div className="stack">
+          <p className="muted">{t('Столбцы: школа, название на казахском и район. Район можно не заполнять, если в регионе районов ещё нет.')}</p>
+          <div className="row-actions">
+            <button className="ghost" type="button" onClick={() => downloadSchoolsTemplate(lang)}>{t('Скачать шаблон')}</button>
+            <label className={`primary file-button${importing ? ' disabled' : ''}`}>
+              {t(importing ? 'Загрузка…' : 'Загрузить Excel')}
+              <input
+                className="sr-only"
+                type="file"
+                accept=".xlsx"
+                disabled={importing}
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ''
+                  if (file) uploadSchools(file)
+                }}
+              />
+            </label>
+          </div>
+        </div>
+      </Drawer>
+
       <Drawer
         open={Boolean(editingOrg)}
         onClose={() => setEditing(null)}
@@ -276,7 +305,7 @@ function OrgEditor({ org, districts, onSave, onSaved, onError }) {
 export function OrgStaff() {
   const { lang, t } = useI18n()
   const [params, setParams] = useSearchParams()
-  const { admins, requests, organizations, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest } = useOrgStaff()
+  const { admins, organizations, form, error, setError, notice, load, patch, create, remove, saveAdmin } = useOrgStaff()
   const [creating, setCreating] = useState(false)
   const [editingAdmin, setEditingAdmin] = useState(null)
   const orgFilter = params.get('orgId') || ''
@@ -311,34 +340,6 @@ export function OrgStaff() {
         )}
       />
       <Notice error={error} notice={notice} />
-      {requests.length > 0 && (
-        <DataTable
-          caption="Заявки директоров"
-          rows={requests}
-          search={(person) => `${person.displayName} ${person.login} ${person.email} ${person.organizationName}`}
-          columns={[
-            { key: 'displayName', label: 'Имя', render: (person) => <span className="cell-name">{person.displayName}</span> },
-            { key: 'login', label: 'Логин', render: (person) => <code>{person.login}</code> },
-            { key: 'email', label: 'Почта' },
-            {
-              key: 'organizationName',
-              label: 'Организация',
-              value: (person) => pick(lang, person.organizationName, person.organizationNameKk),
-            },
-            {
-              key: 'actions',
-              label: 'Действия',
-              sortable: false,
-              render: (person) => (
-                <div className="row-actions">
-                  <button className="primary small" type="button" onClick={() => approveRequest(person)}>{t('Одобрить')}</button>
-                  <button className="ghost small" type="button" onClick={() => rejectRequest(person)}>{t('Отклонить')}</button>
-                </div>
-              ),
-            },
-          ]}
-        />
-      )}
       {admins === null && !error && <p className="muted">{t('Загрузка…')}</p>}
       {admins && (
         <DataTable

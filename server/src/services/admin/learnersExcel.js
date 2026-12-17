@@ -263,7 +263,7 @@ async function insertLearnerBatch(organizationId, rows, errors, emptyMessage = '
 }
 
 export async function importLearners(actor, buffer, options = {}) {
-  const organizationId = await resolveTargetOrgId(actor, options?.organizationId)
+  const organizationId = await resolveTargetOrgId(actor)
   const sheet = await loadFirstSheet(buffer)
 
   const org = await mustOrg(organizationId)
@@ -355,7 +355,7 @@ export async function importLearners(actor, buffer, options = {}) {
 }
 
 export async function importLearnersList(actor, input) {
-  const organizationId = await resolveTargetOrgId(actor, input?.organizationId)
+  const organizationId = await resolveTargetOrgId(actor)
   const klassRow = await classInOrg(input?.classId, organizationId)
   const klass = { ...klassRow, label: classCaption(klassRow) }
   const source = Array.isArray(input?.names) ? input.names : String(input?.text || '')
@@ -383,7 +383,7 @@ export async function importLearnersList(actor, input) {
 }
 
 export async function exportLearnersWorkbook(actor, input) {
-  assertRole(actor, 'org', 'super')
+  assertRole(actor, 'org')
   const list = input?.learners
   if (!Array.isArray(list) || !list.length) fail('Список для выгрузки пуст')
   if (list.length > 5000) fail('За один раз можно выгрузить до 5000 строк')
@@ -421,38 +421,29 @@ export async function exportLearnersWorkbook(actor, input) {
 }
 
 export async function exportExistingLearners(actor, query = {}) {
-  const organizationId = await resolveTargetOrgId(actor, typeof query.organizationId === 'string' ? query.organizationId : null)
-  const org = await mustOrg(organizationId)
+  const organizationId = await resolveTargetOrgId(actor)
+  await mustOrg(organizationId)
   const classId = typeof query.classId === 'string' && query.classId ? query.classId : null
   const search = cleanText(query.search)
   const kk = query.lang === 'kk'
   const rows = await usersRepo.listLearners({ organizationId, classId, search }, { limit: 10000, offset: 0 })
   if (!rows.length) fail('Список для выгрузки пуст')
 
-  const includeOrg = actor.role === 'super'
-  const orgLabel = kk && org.nameKk ? org.nameKk : org.name
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet(kk ? 'Тестіленушілер' : 'Тестируемые')
-  const columns = []
-  if (includeOrg) columns.push({ header: kk ? 'Ұйым' : 'Организация', width: 32 })
-  columns.push(
+  sheet.columns = [
     { header: kk ? 'Сынып' : 'Класс', width: 22 },
     { header: kk ? 'Аты-жөні' : 'ФИО', width: 34 },
     { header: 'Логин', width: 24 },
-  )
-  sheet.columns = columns
+  ]
 
-  const loginCol = includeOrg ? 4 : 3
   for (const item of rows) {
-    const values = []
-    if (includeOrg) values.push(safeExcelText(orgLabel))
-    values.push(
+    const row = sheet.addRow([
       safeExcelText(classCaption(item)),
       safeExcelText(item.display_name || item.login),
       cleanText(item.login || ''),
-    )
-    const row = sheet.addRow(values)
-    row.getCell(loginCol).numFmt = '@'
+    ])
+    row.getCell(3).numFmt = '@'
   }
   styleSheet(sheet, { freezeHeader: true, autoFilter: true })
   return workbook.xlsx.writeBuffer()

@@ -6,6 +6,7 @@ export const lessonsApi = {
   checkLesson: (id, answers, lang) => request(`/api/lessons/${id}/check`, { method: 'POST', body: JSON.stringify(lang ? { answers, lang } : { answers }) }),
   createLesson: (body) => request('/api/admin/lessons', { method: 'POST', body: JSON.stringify(body) }),
   copyLessonGroups: (id, groups) => request(`/api/admin/lessons/${id}/copies`, { method: 'POST', body: JSON.stringify({ groups }) }),
+  copyLessonToSection: (id, sectionId) => request(`/api/admin/lessons/${id}/copy`, { method: 'POST', body: JSON.stringify({ sectionId }) }),
   updateLesson: (id, body) => request(`/api/admin/lessons/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   uploadLessonVideo: (id, file, onProgress, lang = 'ru') => {
     const chosen = lang === 'kk' ? 'kk' : 'ru'
@@ -45,6 +46,7 @@ export const lessonsApi = {
   lessonSections: () => request('/api/admin/lesson-sections'),
   createLessonSection: (body) => request('/api/admin/lesson-sections', { method: 'POST', body: JSON.stringify(body) }),
   updateLessonSection: (id, body) => request(`/api/admin/lesson-sections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  reorderLessonSection: (id, body) => request(`/api/admin/lesson-sections/${id}/order`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteLessonSection: (id) => request(`/api/admin/lesson-sections/${id}`, { method: 'DELETE' }),
   assignLessonSection: (id, sectionId) => request(`/api/admin/lessons/${id}/section`, { method: 'PATCH', body: JSON.stringify({ sectionId }) }),
   reorderLesson: (id, body) => request(`/api/admin/lessons/${id}/order`, { method: 'PATCH', body: JSON.stringify(body) }),

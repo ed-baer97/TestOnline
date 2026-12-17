@@ -59,7 +59,7 @@ export function registerRoomRoutes(app) {
     const audience = mode === 'private'
       ? await privateAudience(req.user, req.body?.organizationId, req.body?.classId)
       : null
-    const room = await createRoom(quiz, audience)
+    const room = await createRoom(quiz, audience, req.user.id)
     res.status(201).json({ code: room.code, hostToken: room.hostToken, title: room.quiz.title, access: room.audience.kind })
   }))
 

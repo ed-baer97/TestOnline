@@ -3,22 +3,22 @@ import { assertRole } from '../../domain/access.js'
 import { fail } from '../../domain/errors.js'
 import { GROUP_FLAGS, MANGYSTAU_DISTRICTS, MANGYSTAU_REGION, isMangystau } from '../../domain/mangystau.js'
 import * as catalogRepo from '../../repositories/catalog.js'
+import { invalidateRegisterOptionsCache } from '../accounts.js'
 import { mustRegion } from './scope.js'
 
 function seedKey(regionId) {
   return `mangystau-catalog-v1:${regionId}`
 }
 
-export async function seedRegionCatalog(actor, regionId) {
-  assertRole(actor, 'super', 'regional')
-  const id = actor.role === 'regional' ? actor.regionId : regionId
-  if (!id) fail('Регион не найден', 404)
+export async function seedRegionCatalog(actor) {
+  assertRole(actor, 'regional')
+  const id = actor.regionId
   const region = await mustRegion(id)
   if (!isMangystau(region.name, region.nameKk)) fail('Каталог школ есть для Мангистауской области')
   const key = seedKey(region.id)
   const now = new Date().toISOString()
 
-  return catalogRepo.runCatalogSeed(async (tx) => {
+  const result = await catalogRepo.runCatalogSeed(async (tx) => {
     const claimed = await tx.claimSeed(key, now)
     if (!claimed) return { ok: true, already: true, districts: 0, schools: 0 }
     if (!region.nameKk) await tx.setRegionNameKk(region.id, MANGYSTAU_REGION.nameKk)
@@ -71,4 +71,6 @@ export async function seedRegionCatalog(actor, regionId) {
     }
     return { ok: true, already: false, districts: createdDistricts, schools }
   })
+  if (!result.already) invalidateRegisterOptionsCache()
+  return result
 }

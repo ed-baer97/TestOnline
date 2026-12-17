@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAdminProfile, useDashboard } from '../../state/admin/overview.js'
 import { AdminFrame } from '../../components/layout/AdminFrame.jsx'
 import { Classes } from './ClassesPanel.jsx'
+import { HostsPanel } from './HostsPanel.jsx'
 import { Learners } from './LearnersPanel.jsx'
 import { LessonEditor } from './LessonEditor.jsx'
 import { MaterialCatalog } from './MaterialCatalog.jsx'
@@ -32,7 +33,7 @@ function navGroupsFor(role, t) {
         label: t('Структура и доступ'),
         items: [
           item('/admin/regions', 'Регионы и админы'),
-          item('/admin/learners', 'Тестируемые'),
+          item('/admin/hosts', 'Ведущие'),
         ],
       },
     ]
@@ -45,11 +46,15 @@ function navGroupsFor(role, t) {
       },
       {
         label: t('Обучение и игры'),
-        items: [item('/admin/quizzes', 'Квизы')],
+        items: [item('/admin/materials', 'Материалы'), item('/admin/quizzes', 'Квизы')],
       },
       {
         label: t('Структура и доступ'),
-        items: [item('/admin/organizations', 'Организации'), item('/admin/staff', 'Админы')],
+        items: [
+          item('/admin/organizations', 'Организации'),
+          item('/admin/staff', 'Админы'),
+          item('/admin/hosts', 'Ведущие'),
+        ],
       },
     ]
   }
@@ -100,29 +105,32 @@ export default function Admin({ onLogout }) {
       <Routes>
         <Route index element={<Overview />} />
         <Route path="stats/*" element={<PlatformStats me={me} />} />
-        {me.role === 'super' && (
+        {(me.role === 'super' || me.role === 'regional') && (
           <>
-            <Route path="materials" element={<MaterialList />} />
-            <Route path="materials/new" element={<LessonEditor />} />
+            <Route path="materials" element={<MaterialList me={me} />} />
+            <Route path="materials/new" element={<LessonEditor me={me} />} />
             <Route path="materials/:id/play" element={<LessonView backTo="/admin/materials" preview />} />
-            <Route path="materials/:id" element={<LessonEditor />} />
-            <Route path="quizzes" element={<MaterialQuizzes />} />
-            <Route path="quizzes/new" element={<MaterialQuizEditor />} />
+            <Route path="materials/:id" element={<LessonEditor me={me} />} />
+            <Route path="quizzes" element={<MaterialQuizzes canLaunch={me.role === 'regional'} allowPublic={false} />} />
+            <Route path="quizzes/new" element={<MaterialQuizEditor allowQuickStart={false} />} />
             <Route path="quizzes/:id/stats/:resultId/:player" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
             <Route path="quizzes/:id/stats/:resultId" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
             <Route path="quizzes/:id/stats" element={<Stats onLogout={onLogout} base="/admin/quizzes" listTo="/admin/quizzes" embedded />} />
-            <Route path="quizzes/:id" element={<MaterialQuizEditor />} />
+            <Route path="quizzes/:id" element={<MaterialQuizEditor allowQuickStart={false} />} />
+            <Route path="hosts" element={<HostsPanel isSuper={me.role === 'super'} />} />
+          </>
+        )}
+        {me.role === 'super' && (
+          <>
             <Route path="regions" element={<Regions />} />
             <Route path="regions/:regionId" element={<RegionalStaff />} />
             <Route path="staff" element={<StaffRedirect />} />
-            <Route path="learners" element={<Learners isSuper />} />
           </>
         )}
         {me.role === 'regional' && (
           <>
             <Route path="organizations" element={<Organizations me={me} />} />
             <Route path="staff" element={<OrgStaff />} />
-            <Route path="quizzes" element={<QuizLaunch />} />
           </>
         )}
         {me.role === 'org' && (

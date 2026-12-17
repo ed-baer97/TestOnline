@@ -46,6 +46,15 @@ export function onlyGroup(key) {
   return groups
 }
 
+export function readBand(value) {
+  if (!GROUP_KEYS.includes(value)) fail('Выберите возрастную группу')
+  return value
+}
+
+export function bandFromRow(row) {
+  return GROUP_KEYS.find((key) => Boolean(row?.[key])) || null
+}
+
 export function selectedGroupKeys(groups) {
   return GROUP_KEYS.filter((key) => Boolean(groups?.[key]))
 }

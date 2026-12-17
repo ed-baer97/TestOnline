@@ -40,6 +40,27 @@ export async function listResults(userId, quizId) {
   return rows.map(mapResult)
 }
 
+export async function listResultsByQuiz(quizId) {
+  const rows = await db.all(
+    'SELECT id, quiz_id, quiz_title, code, players, started_at, finished_at, access FROM results WHERE quiz_id = ? ORDER BY finished_at DESC',
+    quizId,
+  )
+  return rows.map(mapResult)
+}
+
+export async function listResultsByQuizInRegion(quizId, regionId) {
+  const rows = await db.all(
+    `SELECT r.id, r.quiz_id, r.quiz_title, r.code, r.players, r.started_at, r.finished_at, r.access
+       FROM results r
+       JOIN organizations o ON o.id = r.organization_id
+      WHERE r.quiz_id = ? AND o.region_id = ?
+      ORDER BY r.finished_at DESC`,
+    quizId,
+    regionId,
+  )
+  return rows.map(mapResult)
+}
+
 export async function listRecentResults(userId) {
   const rows = await db.all('SELECT quiz_title, code, players, finished_at FROM results WHERE user_id = ? ORDER BY finished_at DESC LIMIT 8', userId)
   return rows.map((row) => ({

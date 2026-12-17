@@ -1,5 +1,12 @@
+import crypto from 'node:crypto'
+import { fail } from '../domain/errors.js'
+import { sameText } from '../domain/text.js'
 import { db } from '../infrastructure/db/index.js'
 import { count, countsById, placeholders } from './sql.js'
+
+function compactName(name) {
+  return String(name || '').toLocaleLowerCase('ru').replace(/[\s-]+/g, '')
+}
 
 // Классы организаций с курсом и числом тестируемых — для сводок региона и организации.
 export async function listClassesWithLearners(organizationIds) {
@@ -75,10 +82,6 @@ export async function findClass(id, organizationId) {
   return db.get('SELECT * FROM classes WHERE id = ? AND organization_id = ?', id, organizationId)
 }
 
-export async function findClassById(id) {
-  return db.get('SELECT * FROM classes WHERE id = ?', id)
-}
-
 export async function findClassId(id, organizationId) {
   return db.get('SELECT id FROM classes WHERE id = ? AND organization_id = ?', id, organizationId)
 }
@@ -150,4 +153,107 @@ export async function renameClass(id, name) {
 
 export async function deleteClass(id) {
   await db.run('DELETE FROM classes WHERE id = ?', id)
+}
+
+export async function listAllStudentClasses() {
+  const rows = await db.all(
+    `SELECT id, organization_id, track_id, name
+       FROM classes
+      WHERE band = 'students'
+      ORDER BY name`,
+  )
+  return rows.map((row) => ({
+    id: row.id,
+    organizationId: row.organization_id,
+    trackId: row.track_id || null,
+    name: row.name,
+  }))
+}
+
+export async function findOrCreateGradeClass({ organizationId, band, grade, name }) {
+  return db.tx(async (tx) => {
+    await tx.run('SELECT pg_advisory_xact_lock(hashtext(?)::bigint)', `class:${organizationId}:${band}:${grade}:${name}`)
+    const rows = await tx.all(
+      'SELECT id, name FROM classes WHERE organization_id = ? AND band = ? AND grade = ?',
+      organizationId,
+      band,
+      grade,
+    )
+    const found = rows.find((row) => compactName(row.name) === name)
+    if (found) return { id: found.id, name: found.name, band, grade }
+    const id = crypto.randomUUID()
+    await tx.run(
+      `INSERT INTO classes (id, organization_id, band, grade, track_id, name, created_at)
+       VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+      id,
+      organizationId,
+      band,
+      grade,
+      name,
+      new Date().toISOString(),
+    )
+    return { id, name, band, grade }
+  })
+}
+
+export async function findOrCreateStudentClass({ organizationId, trackId = null, trackName = '', classId = null, groupName = '' }) {
+  return db.tx(async (tx) => {
+    await tx.run('SELECT pg_advisory_xact_lock(hashtext(?)::bigint)', `student:${organizationId}`)
+    if (classId) {
+      const row = await tx.get(
+        `SELECT c.id, c.name, c.track_id, t.name AS track_name
+           FROM classes c
+           LEFT JOIN tracks t ON t.id = c.track_id
+          WHERE c.id = ? AND c.organization_id = ? AND c.band = 'students'`,
+        classId,
+        organizationId,
+      )
+      if (!row) fail('Группа не найдена', 404)
+      if (trackId && row.track_id !== trackId) fail('Группа не относится к выбранному курсу')
+      return { id: row.id, name: row.name, band: 'students', trackId: row.track_id, trackName: row.track_name || '' }
+    }
+
+    let track
+    if (trackId) {
+      track = await tx.get('SELECT id, name FROM tracks WHERE id = ? AND organization_id = ?', trackId, organizationId)
+      if (!track) fail('Курс не найден', 404)
+    } else {
+      const tracks = await tx.all('SELECT id, name FROM tracks WHERE organization_id = ?', organizationId)
+      track = tracks.find((row) => sameText(row.name, trackName))
+      if (!track) {
+        const newTrackId = crypto.randomUUID()
+        await tx.run(
+          'INSERT INTO tracks (id, organization_id, name, created_at) VALUES (?, ?, ?, ?)',
+          newTrackId,
+          organizationId,
+          trackName,
+          new Date().toISOString(),
+        )
+        track = { id: newTrackId, name: trackName }
+      }
+    }
+
+    const classes = await tx.all(
+      "SELECT id, name FROM classes WHERE organization_id = ? AND band = 'students' AND track_id = ?",
+      organizationId,
+      track.id,
+    )
+    const targetCompact = compactName(groupName)
+    const found = classes.find((row) => compactName(row.name) === targetCompact)
+    if (found) {
+      return { id: found.id, name: found.name, band: 'students', trackId: track.id, trackName: track.name }
+    }
+
+    const newClassId = crypto.randomUUID()
+    await tx.run(
+      `INSERT INTO classes (id, organization_id, band, grade, track_id, name, created_at)
+       VALUES (?, ?, 'students', NULL, ?, ?, ?)`,
+      newClassId,
+      organizationId,
+      track.id,
+      groupName,
+      new Date().toISOString(),
+    )
+    return { id: newClassId, name: groupName, band: 'students', trackId: track.id, trackName: track.name }
+  })
 }

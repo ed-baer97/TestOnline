@@ -48,9 +48,8 @@ const cases = [
   [() => api.platformStats('r1'), get('/api/admin/platform-stats?regionId=r1')],
   [() => api.lessonOrgPeople('l1', 'o1'), get('/api/admin/platform-stats/people?lessonId=l1&organizationId=o1')],
   [() => api.orgStats('o1'), get('/api/admin/org-stats?organizationId=o1')],
-  [() => api.seedCatalog('r1'), send('/api/admin/catalog', 'POST', { regionId: 'r1' })],
+  [() => api.seedCatalog(), send('/api/admin/catalog', 'POST', {})],
   [() => api.districts(), get('/api/admin/districts')],
-  [() => api.districts('r1'), get('/api/admin/districts?regionId=r1')],
   [() => api.createDistrict({ name: 'Б' }), send('/api/admin/districts', 'POST', { name: 'Б' })],
   [() => api.deleteDistrict('d1'), send('/api/admin/districts/d1', 'DELETE')],
   [() => api.regions(), get('/api/admin/regions')],
@@ -61,9 +60,13 @@ const cases = [
   [() => api.createRegionalAdmin({ login: 'a' }), send('/api/admin/regional-admins', 'POST', { login: 'a' })],
   [() => api.updateRegionalAdmin('u1', { login: 'a' }), send('/api/admin/regional-admins/u1', 'PATCH', { login: 'a' })],
   [() => api.deleteRegionalAdmin('u1'), send('/api/admin/regional-admins/u1', 'DELETE')],
+  [() => api.hosts(), get('/api/admin/hosts')],
+  [() => api.hosts('r1'), get('/api/admin/hosts?regionId=r1')],
+  [() => api.createHost({ login: 'h' }), send('/api/admin/hosts', 'POST', { login: 'h' })],
+  [() => api.updateHost('h1', { login: 'h' }), send('/api/admin/hosts/h1', 'PATCH', { login: 'h' })],
+  [() => api.deleteHost('h1'), send('/api/admin/hosts/h1', 'DELETE')],
   [() => api.organizations(), get('/api/admin/organizations')],
-  [() => api.organizations('r1'), get('/api/admin/organizations?regionId=r1')],
-  [() => api.importSchools('r1', xlsx), upload('/api/admin/organizations/import?regionId=r1', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
+  [() => api.importSchools(xlsx), upload('/api/admin/organizations/import', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
   [() => api.launchTargets(), get('/api/admin/launch-targets')],
   [() => api.launchQuizzes(), get('/api/admin/launch-quizzes')],
   [() => api.createOrganization({ name: 'О' }), send('/api/admin/organizations', 'POST', { name: 'О' })],
@@ -73,12 +76,7 @@ const cases = [
   [() => api.createOrgAdmin({ login: 'b' }), send('/api/admin/org-admins', 'POST', { login: 'b' })],
   [() => api.updateOrgAdmin('u2', { login: 'b' }), send('/api/admin/org-admins/u2', 'PATCH', { login: 'b' })],
   [() => api.deleteOrgAdmin('u2'), send('/api/admin/org-admins/u2', 'DELETE')],
-  [() => api.orgRequests(), get('/api/admin/org-requests')],
-  [() => api.approveOrgRequest('r1'), send('/api/admin/org-requests/r1/approve', 'POST')],
-  [() => api.rejectOrgRequest('r1'), send('/api/admin/org-requests/r1', 'DELETE')],
   [() => api.structure(), get('/api/admin/structure')],
-  [() => api.structure('o1'), get('/api/admin/structure?organizationId=o1')],
-  [() => api.learnerTargets(), get('/api/admin/learners/targets')],
   [() => api.createTrack({ name: 'К' }), send('/api/admin/tracks', 'POST', { name: 'К' })],
   [() => api.updateTrack('t1', { name: 'К' }), send('/api/admin/tracks/t1', 'PATCH', { name: 'К' })],
   [() => api.deleteTrack('t1'), send('/api/admin/tracks/t1', 'DELETE')],
@@ -100,6 +98,7 @@ const cases = [
   [() => api.checkLesson('s1', [{ questionId: 'q', optionIndex: 1 }], 'kk'), send('/api/lessons/s1/check', 'POST', { answers: [{ questionId: 'q', optionIndex: 1 }], lang: 'kk' })],
   [() => api.createLesson({ title: 'У' }), send('/api/admin/lessons', 'POST', { title: 'У' })],
   [() => api.copyLessonGroups('s1', ['grades_1_4']), send('/api/admin/lessons/s1/copies', 'POST', { groups: ['grades_1_4'] })],
+  [() => api.copyLessonToSection('s1', 'sec2'), send('/api/admin/lessons/s1/copy', 'POST', { sectionId: 'sec2' })],
   [() => api.updateLesson('s1', { title: 'У' }), send('/api/admin/lessons/s1', 'PATCH', { title: 'У' })],
   [() => api.uploadLessonVideo('s1', video), upload('/api/admin/lessons/s1/video?lang=ru', 'PUT', video, { 'Content-Type': 'video/mp4', 'X-File-Name': encodeURIComponent('Ролик о планетах.mp4'), 'X-Lang': 'ru' })],
   [() => api.uploadLessonVideo('s1', bare), upload('/api/admin/lessons/s1/video?lang=ru', 'PUT', bare, { 'Content-Type': 'application/octet-stream', 'X-File-Name': 'video', 'X-Lang': 'ru' })],
@@ -112,6 +111,7 @@ const cases = [
   [() => api.lessonSections(), get('/api/admin/lesson-sections')],
   [() => api.createLessonSection({ name: 'Б' }), send('/api/admin/lesson-sections', 'POST', { name: 'Б' })],
   [() => api.updateLessonSection('s1', { name: 'Б' }), send('/api/admin/lesson-sections/s1', 'PATCH', { name: 'Б' })],
+  [() => api.reorderLessonSection('s1', { direction: -1 }), send('/api/admin/lesson-sections/s1/order', 'PATCH', { direction: -1 })],
   [() => api.deleteLessonSection('s1'), send('/api/admin/lesson-sections/s1', 'DELETE')],
   [() => api.assignLessonSection('s1', 'sec'), send('/api/admin/lessons/s1/section', 'PATCH', { sectionId: 'sec' })],
   [() => api.reorderLesson('s1', { direction: -1 }), send('/api/admin/lessons/s1/order', 'PATCH', { direction: -1 })],
@@ -137,7 +137,7 @@ const cases = [
 ]
 
 test('каждый метод api отправляет тот же запрос', async () => {
-  assert.equal(cases.length, Object.keys(api).length + 6)
+  assert.equal(cases.length, Object.keys(api).length + 5)
   for (const [run, expected] of cases) {
     calls.length = 0
     assert.deepEqual(await run(), { ok: true })
@@ -164,6 +164,12 @@ test('exportLearnersExcel, exportExistingLearnersExcel и exportTableExcel во�
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0], send('/api/export/excel', 'POST', { filename: 'regions', columns: ['Область'], rows: [['Мангистау']] }))
   assert.ok(tableBlob instanceof Blob)
+
+  calls.length = 0
+  const templateBlob = await api.schoolsTemplate('kk')
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], get('/api/admin/organizations/template?lang=kk'))
+  assert.ok(templateBlob instanceof Blob)
 })
 
 test('safeCsvCell защищает от формул и экранирует кавычки', () => {

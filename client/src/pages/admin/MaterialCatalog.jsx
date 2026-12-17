@@ -1,24 +1,20 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { PageHeader, SearchBox } from '../../components/kit.jsx'
-import { BANDS, groupLabels } from '../../lib/bands.js'
+import { BANDS } from '../../lib/bands.js'
 import { groupLessons } from '../../lib/lessons.js'
 import { useMaterialCatalog } from '../../state/admin/materials.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
-import { blockGroupLabels, lessonSubtitle } from './materialHelpers.js'
+import { lessonSubtitle } from './materialHelpers.js'
 
 function CatalogCard({ lesson, index }) {
   const { lang, t } = useI18n()
   const subtitle = lessonSubtitle(lesson, lang, t)
-  const groupsText = groupLabels(lesson.groups, t)
   return (
     <Link className="lesson-card" to={`/admin/materials/${lesson.id}/play`}>
       <div>
         <h2>{index + 1}. {pick(lang, lesson.title, lesson.titleKk)}</h2>
-        <p className="muted">
-          {subtitle}
-          {groupsText ? ` · ${groupsText}` : ''}
-        </p>
+        <p className="muted">{subtitle}</p>
       </div>
       <span className="primary">{t('Открыть')}</span>
     </Link>
@@ -29,12 +25,17 @@ export function MaterialCatalog() {
   const { lang, t } = useI18n()
   const { lessons, error } = useMaterialCatalog()
   const [query, setQuery] = useState('')
-  const [bandFilter, setBandFilter] = useState('')
+  const [selectedBand, setSelectedBand] = useState('')
 
   const byLang = lessons?.filter((lesson) => lesson.languages?.[lang]) || []
+  const availableBands = BANDS.filter((band) => byLang.some((lesson) => lesson.groups?.[band.id]))
+  const activeBand = availableBands.some((band) => band.id === selectedBand)
+    ? selectedBand
+    : (availableBands[0]?.id || '')
+
   const needle = query.trim().toLowerCase()
   const visible = byLang.filter((lesson) => {
-    if (bandFilter && !lesson.groups?.[bandFilter]) return false
+    if (activeBand && !lesson.groups?.[activeBand]) return false
     if (!needle) return true
     const text = `${lesson.title || ''} ${lesson.titleKk || ''} ${lesson.section?.name || ''} ${lesson.section?.nameKk || ''}`.toLowerCase()
     return text.includes(needle)
@@ -50,18 +51,20 @@ export function MaterialCatalog() {
       {lessons && byLang.length > 0 && (
         <div className="toolbar-card">
           <div className="toolbar-row">
-            <div className="tone-row" role="group" aria-label={t('Классы')}>
-              <button className={`ghost small ${!bandFilter ? 'on' : ''}`} type="button" onClick={() => setBandFilter('')}>{t('Все')}</button>
-              {BANDS.map((band) => (
-                <button
-                  key={band.id}
-                  className={`ghost small ${bandFilter === band.id ? 'on' : ''}`}
-                  type="button"
-                  onClick={() => setBandFilter(band.id)}
-                >
-                  {t(band.label)}
-                </button>
-              ))}
+            <div className="tone-row" role="group" aria-label={t('Возрастная группа')}>
+              {availableBands.map((band) => {
+                const count = byLang.filter((lesson) => lesson.groups?.[band.id]).length
+                return (
+                  <button
+                    key={band.id}
+                    className={`ghost small ${activeBand === band.id ? 'on' : ''}`}
+                    type="button"
+                    onClick={() => setSelectedBand(band.id)}
+                  >
+                    {t(band.label)} ({count})
+                  </button>
+                )
+              })}
             </div>
             <SearchBox value={query} onChange={setQuery} placeholder="Поиск урока" />
           </div>
@@ -78,27 +81,21 @@ export function MaterialCatalog() {
         </div>
       ) : blocks.length > 0 && (
         <div className="accordion">
-          {blocks.map((block) => {
-            const groupsText = blockGroupLabels(block.lessons, t)
-            return (
-              <details key={block.key || 'loose'} open={blocks.length === 1 || Boolean(needle || bandFilter) || undefined}>
-                <summary>
-                  <span className="summary-line">
-                    <span>{block.title || t('Без раздела')}</span>
-                    <span className="muted">
-                      {t('Уроков: {count}', { count: block.lessons.length })}
-                      {groupsText ? ` · ${groupsText}` : ''}
-                    </span>
-                  </span>
-                </summary>
-                <div className="lesson-grid">
-                  {block.lessons.map((lesson, index) => (
-                    <CatalogCard key={lesson.id} lesson={lesson} index={index} />
-                  ))}
-                </div>
-              </details>
-            )
-          })}
+          {blocks.map((block) => (
+            <details key={block.key || 'loose'} open={blocks.length === 1 || Boolean(needle) || undefined}>
+              <summary>
+                <span className="summary-line">
+                  <span>{block.title || t('Без раздела')}</span>
+                  <span className="muted">{t('Уроков: {count}', { count: block.lessons.length })}</span>
+                </span>
+              </summary>
+              <div className="lesson-grid">
+                {block.lessons.map((lesson, index) => (
+                  <CatalogCard key={lesson.id} lesson={lesson} index={index} />
+                ))}
+              </div>
+            </details>
+          ))}
         </div>
       )}
     </section>

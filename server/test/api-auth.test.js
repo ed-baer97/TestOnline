@@ -200,7 +200,7 @@ test('разбор тела запроса: лимиты и битый JSON', as
   const broken = await call(base, '/api/login', { method: 'POST', body: '{"login":', headers: { 'Content-Type': 'application/json' } })
   assert.equal(broken.status, 400)
 
-  const lessonBody = await call(base, '/api/admin/lessons', { method: 'POST', cookie: rootCookie, json: { title: 'x', pad: 'a'.repeat(1024 * 1024) } })
+  const lessonBody = await call(base, '/api/admin/lessons', { method: 'POST', cookie: rootCookie, json: { title: 'x', groups: { grades_5_9: true }, pad: 'a'.repeat(1024 * 1024) } })
   assert.equal(lessonBody.status, 400)
   assert.deepEqual(lessonBody.body, { error: 'Название урока: от 2 до 200 символов' })
 
@@ -338,14 +338,23 @@ test('регистрация учащегося: класс, литер без �
     cookie: regCookie,
     json: { name: 'Школа №10', nameKk: '№10 мектеп', districtId: district.id, groups: { grades_5_9: true } },
   })).body
+  await call(base, '/api/admin/org-admins', {
+    method: 'POST',
+    cookie: regCookie,
+    json: { login: 'almaty.org', password: 'secret1', displayName: 'Директор', organizationId: school.id },
+  })
+  const orgCookie = await login(base, 'almaty.org', 'secret1')
 
   const options = await call(base, '/api/register/options')
   assert.equal(options.status, 200)
   assert.deepEqual(options.body.roles, [{ id: 'learner', label: 'Учащийся' }])
+  assert.deepEqual(options.body.kinds, [{ id: 'school', label: 'Учащийся (1–11 кл.)' }, { id: 'student', label: 'Студент' }])
   assert.deepEqual(options.body.grades, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
   assert.ok(options.body.regions.some((item) => item.id === region.id))
   assert.ok(options.body.districts.some((item) => item.id === district.id))
-  assert.ok(options.body.organizations.some((item) => item.id === school.id))
+  assert.ok(options.body.organizations.some((item) => item.id === school.id && item.groups.grades_5_9 === true))
+  assert.ok(Array.isArray(options.body.tracks))
+  assert.ok(Array.isArray(options.body.studentClasses))
 
   const missingGrade = await call(base, '/api/register', {
     method: 'POST',
@@ -416,8 +425,8 @@ test('регистрация учащегося: класс, литер без �
 
   const spaced = (await call(base, '/api/admin/classes', {
     method: 'POST',
-    cookie: root,
-    json: { organizationId: school.id, grade: 11, name: '11 В' },
+    cookie: orgCookie,
+    json: { grade: 11, name: '11 В' },
   })).body
   const joined = await call(base, '/api/register', {
     method: 'POST',
@@ -437,4 +446,116 @@ test('регистрация учащегося: класс, литер без �
   })
   assert.equal(loginByLogin.status, 200)
   assert.equal(loginByLogin.body.role, 'learner')
+
+  // Регистрация студента: автосоздание курса/группы, выбор существующих и изоляция от школ.
+  const univ = (await call(base, '/api/admin/organizations', {
+    method: 'POST',
+    cookie: regCookie,
+    json: { name: 'Университет', districtId: district.id, groups: { students: true } },
+  })).body
+
+  const studentIntoSchool = await call(base, '/api/register', {
+    method: 'POST',
+    json: {
+      kind: 'student',
+      organizationId: school.id,
+      firstName: 'Мадина',
+      lastName: 'Алиева',
+      trackName: '1 курс',
+      groupName: 'ИС-21',
+      password: 'secret1',
+    },
+  })
+  assert.equal(studentIntoSchool.status, 400)
+  assert.equal(studentIntoSchool.body.error, 'Эта организация не принимает регистрацию студентов')
+  const schoolAfter = (await call(base, '/api/admin/organizations', { cookie: regCookie })).body.organizations.find((item) => item.id === school.id)
+  assert.equal(schoolAfter.groups.students, false)
+
+  const pupilIntoUniv = await call(base, '/api/register', {
+    method: 'POST',
+    json: {
+      kind: 'school',
+      organizationId: univ.id,
+      firstName: 'Арман',
+      lastName: 'Алиев',
+      grade: 10,
+      liter: 'а',
+      password: 'secret1',
+    },
+  })
+  assert.equal(pupilIntoUniv.status, 400)
+  assert.equal(pupilIntoUniv.body.error, 'Эта организация предназначена только для студентов')
+
+  const studentCustom = await call(base, '/api/register', {
+    method: 'POST',
+    json: {
+      kind: 'student',
+      organizationId: univ.id,
+      firstName: 'Мадина',
+      lastName: 'Алиева',
+      trackName: '1 курс',
+      groupName: 'ИС-21',
+      password: 'secret1',
+    },
+  })
+  assert.equal(studentCustom.status, 201)
+  assert.equal(studentCustom.body.classLabel, 'ИС-21 · 1 курс')
+
+  const optsAfter = (await call(base, '/api/register/options')).body
+  const createdTrack = optsAfter.tracks.find((item) => item.organizationId === univ.id && item.name === '1 курс')
+  const createdGroup = optsAfter.studentClasses.find((item) => item.organizationId === univ.id && item.name === 'ИС-21')
+  assert.ok(createdTrack)
+  assert.ok(createdGroup)
+  assert.equal(optsAfter.organizations.find((item) => item.id === univ.id).groups.students, true)
+
+  const studentExisting = await call(base, '/api/register', {
+    method: 'POST',
+    json: {
+      kind: 'student',
+      organizationId: univ.id,
+      firstName: 'Тимур',
+      lastName: 'Алиев',
+      trackId: createdTrack.id,
+      classId: createdGroup.id,
+      password: 'secret1',
+    },
+  })
+  assert.equal(studentExisting.status, 201)
+  assert.equal(studentExisting.body.classId, createdGroup.id)
+  assert.equal(studentExisting.body.classLabel, 'ИС-21 · 1 курс')
+
+  const studentByClassOnly = await call(base, '/api/register', {
+    method: 'POST',
+    json: {
+      kind: 'student',
+      organizationId: univ.id,
+      firstName: 'Асель',
+      lastName: 'Алиева',
+      classId: createdGroup.id,
+      password: 'secret1',
+    },
+  })
+  assert.equal(studentByClassOnly.status, 201)
+  assert.equal(studentByClassOnly.body.classId, createdGroup.id)
+
+  // Старые pending-аккаунты из прошлой БД не могут войти и не проходят проверку сессии.
+  const db = await rawDb()
+  const { hashPassword } = await import('../src/infrastructure/passwords.js')
+  const pendingId = crypto.randomUUID()
+  const pendingHash = await hashPassword('secret1')
+  await db.run(
+    "INSERT INTO users (id, login, password_hash, created_at, role, display_name, organization_id, status) VALUES (?, ?, ?, ?, 'org', ?, ?, 'pending')",
+    pendingId,
+    'legacy.pending',
+    pendingHash,
+    new Date().toISOString(),
+    'Старая заявка',
+    school.id,
+  )
+  const pendingLogin = await call(base, '/api/login', { method: 'POST', json: { login: 'legacy.pending', password: 'secret1' } })
+  assert.equal(pendingLogin.status, 401)
+  const pendingMe = await call(base, '/api/me', {
+    cookie: forgeSession({ userId: pendingId, exp: Date.now() + 60000, ver: sessionFingerprint(pendingHash) }),
+  })
+  assert.deepEqual(pendingMe.body, { ok: false })
 })

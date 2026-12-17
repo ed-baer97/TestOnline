@@ -51,19 +51,6 @@ export function useRegions() {
     }
   }
 
-  async function seed(region) {
-    setError('')
-    setNotice('')
-    try {
-      const result = await api.seedCatalog(region.id)
-      dropStatsCache()
-      setNotice(result.already ? 'Каталог уже загружен' : `Загружено школ: ${result.schools}`)
-      await load()
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
   async function remove(region) {
     setError('')
     setNotice('')
@@ -78,22 +65,20 @@ export function useRegions() {
     }
   }
 
-  return { regions, name, setName, nameKk, setNameKk, drafts, setDrafts, error, notice, create, rename, seed, remove }
+  return { regions, name, setName, nameKk, setNameKk, drafts, setDrafts, error, notice, create, rename, remove }
 }
 
 export function useRegionalStaff() {
   const [admins, setAdmins] = useState(null)
-  const [requests, setRequests] = useState([])
   const [regions, setRegions] = useState([])
   const [form, setForm] = useState({ displayName: '', login: '', password: '', regionId: '' })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
   function load() {
-    return Promise.all([api.regionalAdmins(), api.regions(), api.orgRequests()]).then(([people, regionData, reqs]) => {
+    return Promise.all([api.regionalAdmins(), api.regions()]).then(([people, regionData]) => {
       setAdmins(people.admins)
       setRegions(regionData.regions)
-      setRequests(reqs.requests || [])
       setForm((current) => ({ ...current, regionId: current.regionId || regionData.regions[0]?.id || '' }))
     })
   }
@@ -136,30 +121,5 @@ export function useRegionalStaff() {
     return api.updateRegionalAdmin(id, body)
   }
 
-  async function approveRequest(person) {
-    setError('')
-    setNotice('')
-    try {
-      await api.approveOrgRequest(person.id)
-      dropStatsCache()
-      setNotice('Заявка одобрена')
-      await load()
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  async function rejectRequest(person) {
-    setError('')
-    setNotice('')
-    try {
-      await api.rejectOrgRequest(person.id)
-      setNotice('Заявка отклонена')
-      await load()
-    } catch (err) {
-      setError(err.message)
-    }
-  }
-
-  return { admins, requests, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin, approveRequest, rejectRequest }
+  return { admins, regions, form, error, setError, notice, load, patch, create, remove, saveAdmin }
 }

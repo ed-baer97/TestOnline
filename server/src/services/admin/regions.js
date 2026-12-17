@@ -3,11 +3,14 @@ import { assertRole } from '../../domain/access.js'
 import { readPassword } from '../../domain/accounts.js'
 import { fail } from '../../domain/errors.js'
 import { cleanLabel, optionalLabel, sameText } from '../../domain/text.js'
+import * as districtsRepo from '../../repositories/districts.js'
+import * as lessonSectionsRepo from '../../repositories/lessonSections.js'
+import * as lessonsRepo from '../../repositories/lessons.js'
 import * as organizationsRepo from '../../repositories/organizations.js'
+import * as quizzesRepo from '../../repositories/quizzes.js'
 import * as regionsRepo from '../../repositories/regions.js'
 import * as usersRepo from '../../repositories/users.js'
-import { changePassword, createAccount, profile } from '../accounts.js'
-import { clearUserCache } from '../accounts.js'
+import { changePassword, clearUserCache, createAccount, invalidateRegisterOptionsCache, invalidateUserCache, profile } from '../accounts.js'
 import { mustRegion } from './scope.js'
 import { invalidateStatsCache } from './platformStats.js'
 
@@ -46,6 +49,7 @@ export async function createRegion(actor, input) {
   await assertUniqueRegion(name, nameKk)
   const id = crypto.randomUUID()
   await regionsRepo.insertRegion({ id, name, nameKk, createdAt: new Date().toISOString() })
+  invalidateRegisterOptionsCache()
   return mustRegion(id)
 }
 
@@ -58,6 +62,7 @@ export async function updateRegion(actor, id, input) {
   await regionsRepo.updateRegion(id, { name, nameKk })
   clearUserCache()
   invalidateStatsCache()
+  invalidateRegisterOptionsCache()
   return mustRegion(id)
 }
 
@@ -66,10 +71,21 @@ export async function deleteRegion(actor, id) {
   await mustRegion(id)
   const organizations = await organizationsRepo.countOrganizationsInRegion(id)
   const admins = await usersRepo.countRegionalAdminsInRegion(id)
-  if (organizations || admins) fail('Сначала удалите организации и администраторов этого региона')
+  const hosts = await usersRepo.countHostsInRegion(id)
+  if (organizations || admins || hosts) fail('Сначала удалите организации, администраторов и ведущих этого региона')
+  const [districts, lessons, sections, quizzes] = await Promise.all([
+    districtsRepo.countDistricts(id),
+    lessonsRepo.countLessonsInRegion(id),
+    lessonSectionsRepo.countSectionsInRegion(id),
+    quizzesRepo.countQuizzesInRegion(id),
+  ])
+  if (districts || lessons || sections || quizzes) {
+    fail('Сначала удалите районы, уроки, разделы и квизы этого региона')
+  }
   await regionsRepo.deleteRegion(id)
   clearUserCache()
   invalidateStatsCache()
+  invalidateRegisterOptionsCache()
 }
 
 export async function listRegionalAdmins(actor) {
@@ -108,6 +124,7 @@ export async function updateRegionalAdmin(actor, id, input) {
   const password = readPassword(input?.password)
   await usersRepo.updateRegionalAdmin(id, { displayName, regionId: region.id })
   await changePassword(id, password)
+  invalidateUserCache(id)
   return profile(id)
 }
 
@@ -115,4 +132,5 @@ export async function deleteRegionalAdmin(actor, id) {
   assertRole(actor, 'super')
   const changes = await usersRepo.deleteRegionalAdmin(id)
   if (!changes) fail('Администратор не найден', 404)
+  invalidateUserCache(id)
 }

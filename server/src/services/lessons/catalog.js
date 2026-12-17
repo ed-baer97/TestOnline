@@ -17,18 +17,18 @@ import {
   readLang,
   readLessonGroups,
 } from '../../domain/lesson.js'
-import { GROUP_KEYS, groupsFromRow, onlyGroup, selectedGroupKeys } from '../../domain/structure.js'
+import { GROUP_KEYS, bandFromRow, groupsFromRow, onlyGroup, readBand, selectedGroupKeys } from '../../domain/structure.js'
 import { cleanText, optionalLabel } from '../../domain/text.js'
 import { ensureMediaDir } from '../../infrastructure/mediaStorage.js'
 import * as lessonAttemptsRepo from '../../repositories/lessonAttempts.js'
 import * as lessonFilesRepo from '../../repositories/lessonFiles.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
-import { attemptLimit, canSee, learnerBand, mustLesson, orgBands } from './access.js'
+import { assertCanEditLesson, attemptLimit, canEditLesson, canSee, learnerBand, mustLesson, orgDetails } from './access.js'
 import { attemptsOf, presentAttempt } from './attempts.js'
 import { claimImportedFile, clearFileCache, dropFiles, dropLessonFiles, filePath, fileUrl, mediaPath, removeVideoFile, storeFile } from './files.js'
-import { detachLesson, placeLesson, requireSection, sectionBrief, sectionBriefs } from './sections.js'
+import { assertSectionCompatible, detachLesson, placeLesson, requireSection, sectionBrief, sectionBriefs } from './sections.js'
 
-function summary(row, best, section = null) {
+function summary(row, best, section = null, actor = null) {
   const slideCount = row.slide_count != null ? Number(row.slide_count) : parseLessonList(row.slides).length
   const slideCountKk = row.slide_count_kk != null ? Number(row.slide_count_kk) : parseLessonList(row.slides_kk).length
   const questionCount = row.question_count != null ? Number(row.question_count) : parseLessonList(row.questions).length
@@ -37,6 +37,10 @@ function summary(row, best, section = null) {
     id: row.id,
     title: row.title || '',
     titleKk: row.title_kk || '',
+    regionId: row.region_id || null,
+    regionName: row.region_name || '',
+    regionNameKk: row.region_name_kk || '',
+    editable: actor ? canEditLesson(actor, row) : false,
     format: lessonFormat(row),
     groups: groupsFromRow(row),
     section,
@@ -62,21 +66,26 @@ async function bestAttempts(userId) {
 }
 
 export async function listLessons(actor) {
-  assertRole(actor, 'super', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner')
   const sections = await sectionBriefs()
   if (actor.role === 'super') {
     const rows = await lessonsRepo.listAllLessons()
-    return rows.map((row) => summary(row, null, sections.get(row.id) || null))
+    return rows.map((row) => summary(row, null, sections.get(row.id) || null, actor))
+  }
+  if (actor.role === 'regional') {
+    const rows = await lessonsRepo.listLessonsForRegion(actor.regionId)
+    return rows.map((row) => summary(row, null, sections.get(row.id) || null, actor))
   }
   if (actor.role === 'org') {
-    const bands = await orgBands(actor)
-    const rows = await lessonsRepo.listLessonsForBands(bands)
-    return rows.map((row) => summary(row, null, sections.get(row.id) || null))
+    const org = await orgDetails(actor)
+    const rows = await lessonsRepo.listLessonsForBands(org.bands, org.regionId)
+    return rows.map((row) => summary(row, null, sections.get(row.id) || null, actor))
   }
+  const org = await orgDetails(actor)
   const band = await learnerBand(actor)
-  const rows = await lessonsRepo.listLessonsForBand(band)
+  const rows = await lessonsRepo.listLessonsForBand(band, org.regionId)
   const best = await bestAttempts(actor.id)
-  return rows.map((row) => summary(row, best.get(row.id), sections.get(row.id) || null))
+  return rows.map((row) => summary(row, best.get(row.id), sections.get(row.id) || null, actor))
 }
 
 function slideFileId(slide) {
@@ -112,11 +121,12 @@ function packData(row, chosen, withKey) {
 }
 
 export async function getLesson(actor, id, lang = 'ru') {
-  assertRole(actor, 'super', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner')
   const row = await mustLesson(id)
   if (!(await canSee(actor, row))) fail('Урок не найден', 404)
   const chosen = readLang(lang)
-  const pack = packData(row, chosen, actor.role === 'super')
+  const editable = canEditLesson(actor, row)
+  const pack = packData(row, chosen, editable)
   const displayTitle = chosen === 'kk' ? (row.title_kk || row.title || '') : (row.title || row.title_kk || '')
   let best = null
   let attempts = null
@@ -130,7 +140,7 @@ export async function getLesson(actor, id, lang = 'ru') {
     attempts = { ...attemptState(rows, attemptLimit()), last: presentAttempt(last, lastQuestions) }
   }
   const lesson = {
-    ...summary(row, best, await sectionBrief(id)),
+    ...summary(row, best, await sectionBrief(id), actor),
     title: displayTitle,
     lang: chosen,
     available: pack.available,
@@ -139,7 +149,7 @@ export async function getLesson(actor, id, lang = 'ru') {
     questions: pack.questions,
     attempts,
   }
-  if (actor.role !== 'super') return lesson
+  if (!editable) return lesson
   return {
     ...lesson,
     packs: {
@@ -149,7 +159,7 @@ export async function getLesson(actor, id, lang = 'ru') {
   }
 }
 
-async function normalizeSlides(slides, lessonId, owned, used) {
+async function normalizeSlides(slides, lessonId, owned, used, actor = null) {
   if (!Array.isArray(slides) || slides.length < 1 || slides.length > 20) {
     fail('Нужен хотя бы один слайд, максимум 20')
   }
@@ -163,7 +173,7 @@ async function normalizeSlides(slides, lessonId, owned, used) {
         const image = readDataUrl(slide.dataUrl)
         fileId = await storeFile(lessonId, image.mime, image.bytes)
       } else {
-        fileId = await claimImportedFile(fileId, lessonId, owned)
+        fileId = await claimImportedFile(fileId, lessonId, owned, actor)
       }
       if (fileId) {
         frame.imageFileId = fileId
@@ -180,7 +190,7 @@ async function normalizeSlides(slides, lessonId, owned, used) {
       const image = readDataUrl(slide.dataUrl)
       fileId = await storeFile(lessonId, image.mime, image.bytes)
     } else {
-      fileId = await claimImportedFile(fileId, lessonId, owned)
+      fileId = await claimImportedFile(fileId, lessonId, owned, actor)
       if (!fileId) fail(`${label}: загрузите картинку`)
     }
     used.add(fileId)
@@ -190,13 +200,20 @@ async function normalizeSlides(slides, lessonId, owned, used) {
   return result
 }
 
-async function saveLesson(id, input, seedKey) {
+async function saveLesson(id, input, seedKey, { actor = { role: 'super' }, regionId = null, currentRow = null } = {}) {
   const title = optionalLabel(input?.title, 200, 'Название урока')
   const titleKk = optionalLabel(input?.titleKk, 200, 'Название урока')
   if (!title && !titleKk) fail('Название урока: от 2 до 200 символов')
   const sectionId = typeof input?.sectionId === 'string' ? input.sectionId.trim() : ''
-  if (sectionId) await requireSection(sectionId)
-  const groups = readLessonGroups(input)
+  let groups
+  if (sectionId) {
+    const section = await requireSection(sectionId)
+    const existingBand = currentRow ? bandFromRow(currentRow) : null
+    assertSectionCompatible(section, regionId, existingBand)
+    groups = onlyGroup(readBand(section.band))
+  } else {
+    groups = input?.band ? onlyGroup(readBand(input.band)) : readLessonGroups(input)
+  }
   const format = readFormat(input)
   const hasRuQ = !isBlankQuestions(input?.questions)
   const hasKkQ = !isBlankQuestions(input?.questionsKk)
@@ -221,11 +238,11 @@ async function saveLesson(id, input, seedKey) {
     const used = new Set()
     if (ruActive) {
       questions = normalizeQuestions(input?.questions)
-      slides = await normalizeSlides(input?.slides, id, owned, used)
+      slides = await normalizeSlides(input?.slides, id, owned, used, actor)
     }
     if (kkActive) {
       questionsKk = normalizeQuestions(input?.questionsKk)
-      slidesKk = await normalizeSlides(input?.slidesKk, id, owned, used)
+      slidesKk = await normalizeSlides(input?.slidesKk, id, owned, used, actor)
     }
     await dropFiles(ownedRows.map((row) => row.id).filter((fileId) => !used.has(fileId)))
     await removeVideoFile(id)
@@ -240,6 +257,7 @@ async function saveLesson(id, input, seedKey) {
       title,
       titleKk,
       seedKey: seedKey || null,
+      regionId: regionId || null,
       groups,
       format,
       slides,
@@ -265,7 +283,7 @@ async function saveLesson(id, input, seedKey) {
   }
   if (sectionId) await placeLesson(id, sectionId)
   clearFileCache()
-  return getLesson({ role: 'super' }, id)
+  return getLesson(actor, id)
 }
 
 function groupPlan(input, currentRow = null) {
@@ -316,10 +334,41 @@ async function copyVideoFile(fromId, toId, lang) {
   }
 }
 
+async function cloneLessonRecord(source, { regionId, band, seedKey = null, targetSectionId = null }) {
+  const id = crypto.randomUUID()
+  const now = new Date().toISOString()
+  await lessonsRepo.insertLesson({
+    id,
+    title: source.title,
+    titleKk: source.title_kk || '',
+    seedKey,
+    regionId,
+    groups: onlyGroup(band),
+    format: lessonFormat(source),
+    slides: await rewriteSlides(source.slides, id),
+    questions: parseLessonList(source.questions),
+    slidesKk: await rewriteSlides(source.slides_kk, id),
+    questionsKk: parseLessonList(source.questions_kk),
+    sortOrder: await lessonsRepo.nextLessonSortOrder(),
+    createdAt: now,
+    updatedAt: now,
+  })
+  if (source.video_mime && await copyVideoFile(source.id, id, 'ru')) {
+    await lessonsRepo.setLessonVideo(id, 'ru', { mime: source.video_mime, name: source.video_name || 'video', updatedAt: now })
+  }
+  if (source.video_mime_kk && await copyVideoFile(source.id, id, 'kk')) {
+    await lessonsRepo.setLessonVideo(id, 'kk', { mime: source.video_mime_kk, name: source.video_name_kk || 'video', updatedAt: now })
+  }
+  if (targetSectionId) await placeLesson(id, targetSectionId)
+  return id
+}
+
 // Копия урока принадлежит одной группе: свои картинки и свой видеофайл.
 export async function copyLessonForGroups(actor, sourceId, groupKeys, { seedPrefix = '' } = {}) {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
   const source = await mustLesson(sourceId)
+  assertCanEditLesson(actor, source)
+  const regionId = source.region_id || null
   const owned = GROUP_KEYS.filter((key) => source[key])
   const keys = []
   for (const key of Array.isArray(groupKeys) ? groupKeys : []) {
@@ -336,38 +385,30 @@ export async function copyLessonForGroups(actor, sourceId, groupKeys, { seedPref
     if (seedKey) {
       const existing = await lessonsRepo.findSeededLesson(seedKey)
       if (existing) {
-        created.push(await getLesson({ role: 'super' }, existing.id))
+        created.push(await getLesson(actor, existing.id))
         continue
       }
     }
-    const id = crypto.randomUUID()
-    const now = new Date().toISOString()
-    await lessonsRepo.insertLesson({
-      id,
-      title: source.title,
-      titleKk: source.title_kk || '',
-      seedKey,
-      groups: onlyGroup(key),
-      format: lessonFormat(source),
-      slides: await rewriteSlides(source.slides, id),
-      questions: parseLessonList(source.questions),
-      slidesKk: await rewriteSlides(source.slides_kk, id),
-      questionsKk: parseLessonList(source.questions_kk),
-      sortOrder: await lessonsRepo.nextLessonSortOrder(),
-      createdAt: now,
-      updatedAt: now,
-    })
-    if (source.video_mime && await copyVideoFile(sourceId, id, 'ru')) {
-      await lessonsRepo.setLessonVideo(id, 'ru', { mime: source.video_mime, name: source.video_name || 'video', updatedAt: now })
-    }
-    if (source.video_mime_kk && await copyVideoFile(sourceId, id, 'kk')) {
-      await lessonsRepo.setLessonVideo(id, 'kk', { mime: source.video_mime_kk, name: source.video_name_kk || 'video', updatedAt: now })
-    }
-    if (section?.id) await placeLesson(id, section.id)
-    created.push(await getLesson({ role: 'super' }, id))
+    const targetSectionId = section?.id && (!section.band || section.band === key) ? section.id : null
+    const id = await cloneLessonRecord(source, { regionId, band: key, seedKey, targetSectionId })
+    created.push(await getLesson(actor, id))
   }
   clearFileCache()
   return created
+}
+
+export async function copyLessonToSection(actor, sourceId, targetSectionId) {
+  assertRole(actor, 'super', 'regional')
+  const source = await mustLesson(sourceId)
+  if (!(await canSee(actor, source))) fail('Урок не найден', 404)
+  const section = await requireSection(targetSectionId)
+  const targetBand = readBand(section.band)
+  const regionId = actor.role === 'regional' ? actor.regionId : (section.regionId || null)
+  assertSectionCompatible(section, regionId)
+  await ensureMediaDir()
+  const id = await cloneLessonRecord(source, { regionId, band: targetBand, targetSectionId: section.id })
+  clearFileCache()
+  return getLesson(actor, id)
 }
 
 // Старые уроки с несколькими группами разрезаются один раз: у каждой группы своя копия.
@@ -384,23 +425,34 @@ export async function splitSharedLessons() {
 }
 
 export async function createLesson(actor, input) {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
+  const regionId = actor.role === 'regional' ? actor.regionId : null
+  const hasSection = typeof input?.sectionId === 'string' && Boolean(input.sectionId.trim())
+  if (hasSection) {
+    return saveLesson(crypto.randomUUID(), input, null, { actor, regionId })
+  }
   const { primary, extraGroups } = groupPlan(input)
-  const lesson = await saveLesson(crypto.randomUUID(), { ...input, groups: onlyGroup(primary) })
+  const lesson = await saveLesson(crypto.randomUUID(), { ...input, groups: onlyGroup(primary) }, null, { actor, regionId })
   return withExtraGroups(lesson, extraGroups)
 }
 
 export async function updateLesson(actor, id, input) {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
   const current = await mustLesson(id)
+  assertCanEditLesson(actor, current)
+  const hasSection = typeof input?.sectionId === 'string' && Boolean(input.sectionId.trim())
+  if (hasSection) {
+    return saveLesson(id, input, null, { actor, regionId: current.region_id || null, currentRow: current })
+  }
   const { primary, extraGroups } = groupPlan(input, current)
-  const lesson = await saveLesson(id, { ...input, groups: onlyGroup(primary) })
+  const lesson = await saveLesson(id, { ...input, groups: onlyGroup(primary) }, null, { actor, regionId: current.region_id || null, currentRow: current })
   return withExtraGroups(lesson, extraGroups)
 }
 
 export async function deleteLesson(actor, id) {
-  assertRole(actor, 'super')
-  await mustLesson(id)
+  assertRole(actor, 'super', 'regional')
+  const current = await mustLesson(id)
+  assertCanEditLesson(actor, current)
   await removeVideoFile(id)
   await dropLessonFiles(id)
   await lessonAttemptsRepo.deleteLessonAttempts(id)

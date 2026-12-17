@@ -3,17 +3,18 @@ import { fail } from '../../domain/errors.js'
 import { classCaption } from '../../domain/structure.js'
 import * as classesRepo from '../../repositories/classes.js'
 import * as orgsRepo from '../../repositories/organizations.js'
-import { getLaunchQuiz, getQuiz, listSuperQuizzes } from '../quizzes.js'
+import { getLaunchQuizForRegion, getQuizForActor, listLaunchQuizzesForRegion } from '../quizzes.js'
+import { mustOrg } from './scope.js'
 
 export async function launchTargets(actor) {
   let orgRows
-  if (actor?.role === 'super') {
-    orgRows = await orgsRepo.listAllOrganizationNames()
-  } else if (actor?.role === 'regional') {
+  if (actor?.role === 'regional') {
     orgRows = await orgsRepo.listRegionOrganizationNames(actor.regionId)
   } else if (actor?.role === 'org') {
     const row = await orgsRepo.findOrganizationName(actor.organizationId)
     orgRows = row ? [row] : []
+  } else if (actor?.role === 'host') {
+    orgRows = actor.regionId ? await orgsRepo.listRegionOrganizationNames(actor.regionId) : []
   } else {
     fail('Недостаточно прав', 403)
   }
@@ -33,26 +34,29 @@ export async function launchTargets(actor) {
 }
 
 export async function listLaunchQuizzes(actor) {
-  assertRole(actor, 'super', 'regional', 'org')
-  return listSuperQuizzes()
+  assertRole(actor, 'regional', 'org')
+  if (actor.role === 'regional') return listLaunchQuizzesForRegion(actor.regionId)
+  const org = await mustOrg(actor.organizationId)
+  return listLaunchQuizzesForRegion(org.regionId)
 }
 
 export async function quizForRoom(actor, quizId, mode) {
   const priv = mode === 'private'
   if (actor?.role === 'host') {
-    if (priv) fail('Недостаточно прав', 403)
-    const quiz = await getQuiz(quizId, actor.id)
+    const quiz = await getQuizForActor(quizId, actor)
     if (!quiz) fail('Квиз не найден', 404)
     return quiz
   }
-  if (actor?.role === 'super') {
-    const quiz = await getQuiz(quizId, actor.id)
-    if (!quiz) fail('Квиз не найден', 404)
-    return quiz
-  }
-  if (actor?.role === 'regional' || actor?.role === 'org') {
+  if (actor?.role === 'regional') {
     if (!priv) fail('Выберите класс')
-    const quiz = await getLaunchQuiz(quizId)
+    const quiz = await getLaunchQuizForRegion(quizId, actor.regionId)
+    if (!quiz) fail('Квиз не найден', 404)
+    return quiz
+  }
+  if (actor?.role === 'org') {
+    if (!priv) fail('Выберите класс')
+    const org = await mustOrg(actor.organizationId)
+    const quiz = await getLaunchQuizForRegion(quizId, org.regionId)
     if (!quiz) fail('Квиз не найден', 404)
     return quiz
   }

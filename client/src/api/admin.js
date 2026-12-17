@@ -11,14 +11,11 @@ export const adminApi = {
     const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''
     return request(`/api/admin/org-stats${query}`)
   },
-  seedCatalog: (regionId) => request('/api/admin/catalog', {
+  seedCatalog: () => request('/api/admin/catalog', {
     method: 'POST',
-    body: JSON.stringify(regionId ? { regionId } : {}),
+    body: JSON.stringify({}),
   }),
-  districts: (regionId) => {
-    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
-    return request(`/api/admin/districts${query}`)
-  },
+  districts: () => request('/api/admin/districts'),
   createDistrict: (body) => request('/api/admin/districts', { method: 'POST', body: JSON.stringify(body) }),
   deleteDistrict: (id) => request(`/api/admin/districts/${id}`, { method: 'DELETE' }),
   regions: () => request('/api/admin/regions'),
@@ -29,16 +26,19 @@ export const adminApi = {
   createRegionalAdmin: (body) => request('/api/admin/regional-admins', { method: 'POST', body: JSON.stringify(body) }),
   updateRegionalAdmin: (id, body) => request(`/api/admin/regional-admins/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteRegionalAdmin: (id) => request(`/api/admin/regional-admins/${id}`, { method: 'DELETE' }),
-  organizations: (regionId) => {
+  hosts: (regionId) => {
     const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
-    return request(`/api/admin/organizations${query}`)
+    return request(`/api/admin/hosts${query}`)
   },
+  createHost: (body) => request('/api/admin/hosts', { method: 'POST', body: JSON.stringify(body) }),
+  updateHost: (id, body) => request(`/api/admin/hosts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteHost: (id) => request(`/api/admin/hosts/${id}`, { method: 'DELETE' }),
+  organizations: () => request('/api/admin/organizations'),
   schoolsTemplate: (lang) => requestBlob(`/api/admin/organizations/template${lang === 'kk' ? '?lang=kk' : ''}`),
-  importSchools: (regionId, file) => {
+  importSchools: (file) => {
     if (!/\.xlsx$/i.test(file?.name || '')) return Promise.reject(new Error('Нужен файл Excel .xlsx'))
     if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('Файл больше 5 МБ'))
-    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
-    return request(`/api/admin/organizations/import${query}`, {
+    return request('/api/admin/organizations/import', {
       method: 'POST',
       body: file,
       headers: { 'Content-Type': 'application/octet-stream' },
@@ -53,17 +53,7 @@ export const adminApi = {
   createOrgAdmin: (body) => request('/api/admin/org-admins', { method: 'POST', body: JSON.stringify(body) }),
   updateOrgAdmin: (id, body) => request(`/api/admin/org-admins/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteOrgAdmin: (id) => request(`/api/admin/org-admins/${id}`, { method: 'DELETE' }),
-  orgRequests: (regionId) => {
-    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
-    return request(`/api/admin/org-requests${query}`)
-  },
-  approveOrgRequest: (id) => request(`/api/admin/org-requests/${id}/approve`, { method: 'POST' }),
-  rejectOrgRequest: (id) => request(`/api/admin/org-requests/${id}`, { method: 'DELETE' }),
-  structure: (organizationId) => {
-    const query = organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ''
-    return request(`/api/admin/structure${query}`)
-  },
-  learnerTargets: () => request('/api/admin/learners/targets'),
+  structure: () => request('/api/admin/structure'),
   createTrack: (body) => request('/api/admin/tracks', { method: 'POST', body: JSON.stringify(body) }),
   updateTrack: (id, body) => request(`/api/admin/tracks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteTrack: (id) => request(`/api/admin/tracks/${id}`, { method: 'DELETE' }),

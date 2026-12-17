@@ -109,6 +109,7 @@ export function useQuizEditor(id, navigate, editorBase = '/host/quiz') {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState('')
   const [ready, setReady] = useState(isNew)
+  const [editable, setEditable] = useState(true)
   const [importing, setImporting] = useState(false)
 
   useEffect(() => {
@@ -116,6 +117,7 @@ export function useQuizEditor(id, navigate, editorBase = '/host/quiz') {
     api.quiz(id).then((quiz) => {
       setTitle(quiz.title)
       setQuestions(quiz.questions.map(padOptions))
+      setEditable(quiz.editable !== false)
       setReady(true)
     }).catch((err) => setError(err.message))
     return undefined
@@ -208,6 +210,7 @@ export function useQuizEditor(id, navigate, editorBase = '/host/quiz') {
     error,
     saved,
     ready,
+    editable,
     importing,
     updateQuestion,
     updateOption,

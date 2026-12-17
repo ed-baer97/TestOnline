@@ -54,7 +54,7 @@ function unindexClassRoom(code, classId = null) {
   }
 }
 
-export async function createRoom(quiz, audience = null) {
+export async function createRoom(quiz, audience = null, launcherId = null) {
   let code
   do {
     code = String(crypto.randomInt(100000, 1000000))
@@ -63,6 +63,7 @@ export async function createRoom(quiz, audience = null) {
   const room = {
     code,
     hostToken: crypto.randomBytes(24).toString('base64url'),
+    launcherId: launcherId || quiz.userId || null,
     quiz: {
       id: quiz.id,
       userId: quiz.userId,
@@ -97,6 +98,7 @@ function freeze(room) {
   return {
     code: room.code,
     hostToken: room.hostToken,
+    launcherId: room.launcherId || null,
     quiz: room.quiz,
     audience: room.audience || { ...PUBLIC_AUDIENCE },
     status: room.status,

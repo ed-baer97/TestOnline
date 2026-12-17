@@ -60,10 +60,6 @@ export function registerAuthRoutes(app) {
       res.status(401).json({ error: 'Неверный логин или пароль' })
       return
     }
-    if (user.pending) {
-      res.status(403).json({ error: 'Заявка ожидает подтверждения администратором' })
-      return
-    }
     loginAccountLimiter.reset(keys.login)
     loginIpLimiter.reset(keys.ip)
     loginIpFloodLimiter.reset(keys.ip)

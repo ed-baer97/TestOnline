@@ -1,8 +1,7 @@
-import crypto from 'node:crypto'
 import { fail } from '../domain/errors.js'
 import { bandForGrade } from '../domain/structure.js'
-import { cleanText } from '../domain/text.js'
-import { db } from '../infrastructure/db/index.js'
+import { cleanLabel, cleanText } from '../domain/text.js'
+import * as classesRepo from '../repositories/classes.js'
 import * as organizationsRepo from '../repositories/organizations.js'
 
 const LITER_RE = /^[a-zа-яёәғқңөұүһі]{1,3}$/u
@@ -26,29 +25,33 @@ export async function ensureGradeClass(organizationId, gradeInput, literInput) {
   const name = `${grade}${liter}`
   const org = await organizationsRepo.findOrganization(organizationId)
   if (!org) fail('Организация не найдена', 404)
+  if (!org.groups.grades_1_4 && !org.groups.grades_5_9 && !org.groups.grades_10_11) {
+    fail('Эта организация предназначена только для студентов')
+  }
   if (!org.groups[band.id]) await organizationsRepo.enableOrganizationGroup(org.id, band.id)
 
-  return db.tx(async (tx) => {
-    await tx.run('SELECT pg_advisory_xact_lock(hashtext(?)::bigint)', `class:${org.id}:${band.id}:${grade}:${name}`)
-    const rows = await tx.all(
-      'SELECT id, name FROM classes WHERE organization_id = ? AND band = ? AND grade = ?',
-      org.id,
-      band.id,
-      grade,
-    )
-    const found = rows.find((row) => compactClassName(row.name) === name)
-    if (found) return { id: found.id, name: found.name, band: band.id, grade }
-    const id = crypto.randomUUID()
-    await tx.run(
-      `INSERT INTO classes (id, organization_id, band, grade, track_id, name, created_at)
-       VALUES (?, ?, ?, ?, NULL, ?, ?)`,
-      id,
-      org.id,
-      band.id,
-      grade,
-      name,
-      new Date().toISOString(),
-    )
-    return { id, name, band: band.id, grade }
+  return classesRepo.findOrCreateGradeClass({
+    organizationId: org.id,
+    band: band.id,
+    grade,
+    name,
+  })
+}
+
+export async function ensureStudentGroup(organizationId, input = {}) {
+  const org = await organizationsRepo.findOrganization(organizationId)
+  if (!org) fail('Организация не найдена', 404)
+  if (!org.groups.students) fail('Эта организация не принимает регистрацию студентов')
+  const trackId = typeof input.trackId === 'string' ? input.trackId.trim() : ''
+  const classId = typeof input.classId === 'string' ? input.classId.trim() : ''
+  const trackName = (trackId || classId) ? '' : cleanLabel(input.trackName, 2, 40, 'Название курса')
+  const groupName = classId ? '' : cleanLabel(input.groupName, 1, 20, 'Название группы')
+
+  return classesRepo.findOrCreateStudentClass({
+    organizationId: org.id,
+    trackId: trackId || null,
+    trackName,
+    classId: classId || null,
+    groupName,
   })
 }

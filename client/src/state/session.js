@@ -114,16 +114,27 @@ export function useLogin(navigate) {
 export function useRegister(navigate) {
   const ctx = useContext(SessionContext)
   const [roles, setRoles] = useState([{ id: 'learner', label: 'Учащийся' }])
+  const [kinds, setKinds] = useState([
+    { id: 'school', label: 'Учащийся (1–11 кл.)' },
+    { id: 'student', label: 'Студент' },
+  ])
   const [regions, setRegions] = useState([])
   const [allDistricts, setAllDistricts] = useState([])
   const [allOrganizations, setAllOrganizations] = useState([])
+  const [allTracks, setAllTracks] = useState([])
+  const [allStudentClasses, setAllStudentClasses] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [role, setRole] = useState('learner')
+  const [kind, setKind] = useState('school')
   const [regionId, setRegionId] = useState('')
   const [districtId, setDistrictId] = useState('')
   const [organizationId, setOrganizationId] = useState('')
   const [grade, setGrade] = useState('')
   const [liter, setLiter] = useState('')
+  const [trackId, setTrackId] = useState('')
+  const [trackName, setTrackName] = useState('')
+  const [classId, setClassId] = useState('')
+  const [groupName, setGroupName] = useState('')
   const [firstName, setFirstName] = useState('')
   const [lastName, setLastName] = useState('')
   const [password, setPassword] = useState('')
@@ -148,19 +159,28 @@ export function useRegister(navigate) {
     api.registerOptions().then((data) => {
       if (!alive) return
       const nextRoles = data.roles?.length ? data.roles : [{ id: 'learner', label: 'Учащийся' }]
+      const nextKinds = data.kinds?.length ? data.kinds : [
+        { id: 'school', label: 'Учащийся (1–11 кл.)' },
+        { id: 'student', label: 'Студент' },
+      ]
       const nextRegions = data.regions || []
       const nextDistricts = data.districts || []
       const nextOrgs = data.organizations || []
+      const nextTracks = data.tracks || []
+      const nextClasses = data.studentClasses || []
       const firstRegionId = nextRegions[0]?.id || ''
-      const firstOrgId = nextOrgs.find((org) => org.regionId === firstRegionId)?.id || ''
+      const firstOrg = nextOrgs.find((org) => org.regionId === firstRegionId && hasKindGroup(org, 'school'))
       setRoles(nextRoles)
+      setKinds(nextKinds)
       setRegions(nextRegions)
       setAllDistricts(nextDistricts)
       setAllOrganizations(nextOrgs)
+      setAllTracks(nextTracks)
+      setAllStudentClasses(nextClasses)
       setRole(nextRoles[0].id)
       setRegionId(firstRegionId)
       setDistrictId('')
-      setOrganizationId(firstOrgId)
+      setOrganizationId(firstOrg?.id || '')
       setLoaded(true)
     }).catch((err) => {
       if (alive) {
@@ -172,23 +192,72 @@ export function useRegister(navigate) {
   }, [ctx, navigate])
 
   const districts = allDistricts.filter((item) => item.regionId === regionId)
-  const organizations = allOrganizations.filter((item) => (
+  const orgsInArea = allOrganizations.filter((item) => (
     item.regionId === regionId && (!districtId || item.districtId === districtId)
   ))
+  const organizations = orgsInArea.filter((item) => hasKindGroup(item, kind))
+
+  const tracks = allTracks.filter((item) => item.organizationId === organizationId)
+  const studentClasses = trackId && trackId !== '__custom__'
+    ? allStudentClasses.filter((item) => item.organizationId === organizationId && item.trackId === trackId)
+    : []
+
+  function pickDefaultOrg(nextRegionId, nextDistrictId, nextKind) {
+    const area = allOrganizations.filter((item) => (
+      item.regionId === nextRegionId && (!nextDistrictId || item.districtId === nextDistrictId)
+    ))
+    return area.find((item) => hasKindGroup(item, nextKind))?.id || ''
+  }
+
+  function syncStudentDefaults(nextOrgId) {
+    const orgTracks = allTracks.filter((item) => item.organizationId === nextOrgId)
+    const firstTrackId = orgTracks[0]?.id || '__custom__'
+    const firstClassId = orgTracks[0]
+      ? (allStudentClasses.find((item) => item.organizationId === nextOrgId && item.trackId === firstTrackId)?.id || '__custom__')
+      : '__custom__'
+    setTrackId(firstTrackId)
+    setTrackName('')
+    setClassId(firstClassId)
+    setGroupName('')
+  }
+
+  function changeKind(nextKind) {
+    setKind(nextKind)
+    const nextOrgId = pickDefaultOrg(regionId, districtId, nextKind)
+    setOrganizationId(nextOrgId)
+    if (nextKind === 'student') syncStudentDefaults(nextOrgId)
+  }
 
   function changeRegion(nextRegionId) {
-    const nextOrgId = allOrganizations.find((item) => item.regionId === nextRegionId)?.id || ''
+    const nextOrgId = pickDefaultOrg(nextRegionId, '', kind)
     setRegionId(nextRegionId)
     setDistrictId('')
     setOrganizationId(nextOrgId)
+    if (kind === 'student') syncStudentDefaults(nextOrgId)
   }
 
   function changeDistrict(nextDistrictId) {
-    const nextOrgId = allOrganizations.find((item) => (
-      item.regionId === regionId && (!nextDistrictId || item.districtId === nextDistrictId)
-    ))?.id || ''
+    const nextOrgId = pickDefaultOrg(regionId, nextDistrictId, kind)
     setDistrictId(nextDistrictId)
     setOrganizationId(nextOrgId)
+    if (kind === 'student') syncStudentDefaults(nextOrgId)
+  }
+
+  function changeOrganization(nextOrgId) {
+    setOrganizationId(nextOrgId)
+    if (kind === 'student') syncStudentDefaults(nextOrgId)
+  }
+
+  function changeTrack(nextTrackId) {
+    setTrackId(nextTrackId)
+    setTrackName('')
+    if (nextTrackId && nextTrackId !== '__custom__') {
+      const firstClass = allStudentClasses.find((item) => item.organizationId === organizationId && item.trackId === nextTrackId)
+      setClassId(firstClass?.id || '__custom__')
+    } else {
+      setClassId('__custom__')
+    }
+    setGroupName('')
   }
 
   async function submit(event) {
@@ -196,7 +265,28 @@ export function useRegister(navigate) {
     setError('')
     setPending(true)
     try {
-      const data = await api.register({ role, organizationId, firstName, lastName, grade: Number(grade), liter, password })
+      const payload = kind === 'student'
+        ? {
+            role,
+            kind: 'student',
+            organizationId,
+            firstName,
+            lastName,
+            ...(trackId && trackId !== '__custom__' ? { trackId } : { trackName }),
+            ...(classId && classId !== '__custom__' && trackId !== '__custom__' ? { classId } : { groupName }),
+            password,
+          }
+        : {
+            role,
+            kind: 'school',
+            organizationId,
+            firstName,
+            lastName,
+            grade: Number(grade),
+            liter,
+            password,
+          }
+      const data = await api.register(payload)
       dropResource()
       registeredRef.current = true
       setCreated(data)
@@ -209,10 +299,6 @@ export function useRegister(navigate) {
 
   async function enterCabinet() {
     if (!created) return
-    if (created.pending) {
-      navigate('/login', { replace: true })
-      return
-    }
     await ctx?.refresh?.()
     navigate(homeFor(created.role), { replace: true })
   }
@@ -220,9 +306,14 @@ export function useRegister(navigate) {
   return {
     loaded,
     roles,
+    kinds,
+    kind,
+    changeKind,
     regions,
     districts,
     organizations,
+    tracks,
+    studentClasses,
     role,
     setRole,
     regionId,
@@ -230,11 +321,19 @@ export function useRegister(navigate) {
     districtId,
     changeDistrict,
     organizationId,
-    setOrganizationId,
+    changeOrganization,
     grade,
     setGrade,
     liter,
     setLiter,
+    trackId,
+    changeTrack,
+    trackName,
+    setTrackName,
+    classId,
+    setClassId,
+    groupName,
+    setGroupName,
     firstName,
     setFirstName,
     lastName,
@@ -247,4 +346,11 @@ export function useRegister(navigate) {
     submit,
     enterCabinet,
   }
+}
+
+function hasKindGroup(org, kind) {
+  const g = org?.groups
+  if (!g) return true
+  if (kind === 'student') return Boolean(g.students)
+  return Boolean(g.grades_1_4 || g.grades_5_9 || g.grades_10_11)
 }

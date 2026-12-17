@@ -143,7 +143,7 @@ function finish(room) {
   if (room.saved) return
   room.saved = true
   void saveResult({
-    userId: room.quiz.userId,
+    userId: room.launcherId || room.quiz.userId,
     quizId: room.quiz.id,
     quizTitle: room.quiz.title,
     code: room.code,

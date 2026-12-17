@@ -5,26 +5,32 @@ import { cleanText } from '../../domain/text.js'
 import { ensureMediaDir, mediaFileStat, writeVideoStreamOrBuffer } from '../../infrastructure/mediaStorage.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import { questionsFromXlsx } from '../quizExcel.js'
-import { canSee, mustLesson } from './access.js'
+import { assertCanEditLesson, canSee, mustLesson } from './access.js'
 import { getLesson } from './catalog.js'
 import { cachedLessonFileMeta, dropLessonFiles, filePath, fileUrl, mediaFileName, mediaPath, removeVideoFile, storeFile } from './files.js'
 import { slidesFromPptx } from './pptx.js'
 
 export async function openLessonFile(actor, fileId) {
-  assertRole(actor, 'super', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner')
   const target = filePath(fileId)
   const row = await cachedLessonFileMeta(fileId)
   if (!row) fail('Файл не найден', 404)
   if (actor.role !== 'super') {
-    if (String(row.lesson_id).startsWith('import:')) fail('Файл не найден', 404)
-    if (!(await canSee(actor, row))) fail('Файл не найден', 404)
+    if (String(row.lesson_id).startsWith('import:')) {
+      if (actor.role !== 'regional' || !String(row.lesson_id).startsWith(`import:${actor.id}:`)) {
+        fail('Файл не найден', 404)
+      }
+    } else if (!(await canSee(actor, row))) {
+      fail('Файл не найден', 404)
+    }
   }
   return { path: target, mime: row.mime }
 }
 
 export async function saveLessonVideo(actor, id, source, mime, name, lang = 'ru') {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
   const row = await mustLesson(id)
+  assertCanEditLesson(actor, row)
   if (lessonFormat(row) !== 'video') fail('Этот урок — презентация')
   const type = String(mime || '').split(';')[0].trim().toLowerCase()
   if (!VIDEO_TYPES.has(type)) fail('Нужен ролик MP4, WebM, MOV или OGG')
@@ -36,20 +42,21 @@ export async function saveLessonVideo(actor, id, source, mime, name, lang = 'ru'
   })
   const safeName = cleanText(name).slice(0, 120) || 'video'
   await lessonsRepo.setLessonVideo(id, chosen, { mime: type, name: safeName, updatedAt: new Date().toISOString() })
-  return getLesson({ role: 'super' }, id, chosen)
+  return getLesson(actor, id, chosen)
 }
 
 export async function deleteLessonVideo(actor, id, lang = 'ru') {
-  assertRole(actor, 'super')
-  await mustLesson(id)
+  assertRole(actor, 'super', 'regional')
+  const row = await mustLesson(id)
+  assertCanEditLesson(actor, row)
   const chosen = readLang(lang)
   await removeVideoFile(id, chosen)
   await lessonsRepo.clearLessonVideo(id, chosen, new Date().toISOString())
-  return getLesson({ role: 'super' }, id, chosen)
+  return getLesson(actor, id, chosen)
 }
 
 export async function openLessonMedia(actor, id, lang = 'ru') {
-  assertRole(actor, 'super', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner')
   const row = await mustLesson(id)
   const chosen = readLang(lang)
   const mime = chosen === 'kk' ? row.video_mime_kk : row.video_mime
@@ -66,7 +73,7 @@ export async function openLessonMedia(actor, id, lang = 'ru') {
 }
 
 export async function importPptx(actor, buffer, lang = 'ru') {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
   const parsed = await slidesFromPptx(buffer)
   const bucket = `import:${actor.id}:${readLang(lang)}`
   await dropLessonFiles(bucket)
@@ -87,6 +94,6 @@ export async function importPptx(actor, buffer, lang = 'ru') {
 }
 
 export async function importLessonQuestions(actor, buffer) {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
   return questionsFromXlsx(buffer, { maxQuestions: 20, includeTimeLimit: false })
 }

@@ -33,7 +33,7 @@ test('квизы ведущего: создание, правка, удален�
   assert.equal(initial.status, 200)
   assert.equal(initial.body.quizzes.length, 1)
   const demo = initial.body.quizzes[0]
-  assert.deepEqual(Object.keys(demo), ['id', 'title', 'lang', 'questionCount', 'updatedAt'])
+  assert.deepEqual(Object.keys(demo), ['id', 'title', 'lang', 'regionId', 'regionName', 'regionNameKk', 'questionCount', 'updatedAt', 'editable'])
   assert.equal(demo.lang, 'ru')
   assert.equal(demo.title, 'Демо: общий кругозор')
   assert.equal(demo.questionCount, 5)
@@ -58,7 +58,7 @@ test('квизы ведущего: создание, правка, удален�
   const created = await call(base, '/api/quizzes', { method: 'POST', cookie, json: geography })
   assert.equal(created.status, 201)
   const quiz = created.body
-  assert.deepEqual(Object.keys(quiz), ['id', 'userId', 'title', 'questions', 'createdAt', 'updatedAt'])
+  assert.deepEqual(Object.keys(quiz), ['id', 'userId', 'ownerRole', 'regionId', 'regionName', 'regionNameKk', 'title', 'lang', 'questions', 'createdAt', 'updatedAt', 'editable'])
   assert.equal(quiz.userId, host.id)
   assert.equal(quiz.title, 'География')
   assert.deepEqual(quiz.questions, [{
@@ -223,7 +223,7 @@ test('сводка и итоги ведущего без игр', async (t) => {
   assert.deepEqual(missing.body, { error: 'Квиз не найден' })
 })
 
-test('администратор платформы создаёт и запускает свой квиз', async (t) => {
+test('администратор платформы создаёт и редактирует свой квиз, но не запускает комнаты', async (t) => {
   const server = await startServer()
   t.after(() => server.close())
   const { base } = server
@@ -237,10 +237,70 @@ test('администратор платформы создаёт и запус
   assert.deepEqual(listed.body.quizzes.map((item) => item.title), ['География'])
 
   const room = await call(base, '/api/rooms', { method: 'POST', cookie, json: { quizId: created.body.id } })
-  assert.equal(room.status, 201)
-  assert.equal(room.body.title, 'География')
+  assert.equal(room.status, 403)
+  assert.deepEqual(room.body, { error: 'Недостаточно прав' })
 
   const stats = await call(base, '/api/stats', { cookie })
   assert.equal(stats.status, 403)
   assert.deepEqual(stats.body, { error: 'Недостаточно прав' })
+
+  assert.equal((await call(base, `/api/quizzes/${created.body.id}`, { method: 'DELETE', cookie })).status, 200)
+})
+
+test('региональные и платформенные квизы: права super, regional и видимость при запуске', async (t) => {
+  const server = await startServer()
+  t.after(() => server.close())
+  const { base } = server
+  const root = await login(base, 'root', 'rootpass')
+
+  const regA = (await call(base, '/api/admin/regions', { method: 'POST', cookie: root, json: { name: 'Регион А' } })).body
+  const regB = (await call(base, '/api/admin/regions', { method: 'POST', cookie: root, json: { name: 'Регион Б' } })).body
+  await call(base, '/api/admin/regional-admins', { method: 'POST', cookie: root, json: { login: 'reg.qa', password: 'secret1', displayName: 'Рег А', regionId: regA.id } })
+  await call(base, '/api/admin/regional-admins', { method: 'POST', cookie: root, json: { login: 'reg.qb', password: 'secret1', displayName: 'Рег Б', regionId: regB.id } })
+  const regACookie = await login(base, 'reg.qa', 'secret1')
+  const regBCookie = await login(base, 'reg.qb', 'secret1')
+
+  const orgA = (await call(base, '/api/admin/organizations', { method: 'POST', cookie: regACookie, json: { name: 'Школа А', groups: { grades_5_9: true } } })).body
+  const orgB = (await call(base, '/api/admin/organizations', { method: 'POST', cookie: regBCookie, json: { name: 'Школа Б', groups: { grades_5_9: true } } })).body
+  await call(base, '/api/admin/org-admins', { method: 'POST', cookie: regACookie, json: { login: 'org.qa', password: 'secret1', displayName: 'Орг А', organizationId: orgA.id } })
+  await call(base, '/api/admin/org-admins', { method: 'POST', cookie: regBCookie, json: { login: 'org.qb', password: 'secret1', displayName: 'Орг Б', organizationId: orgB.id } })
+  const orgACookie = await login(base, 'org.qa', 'secret1')
+  const orgBCookie = await login(base, 'org.qb', 'secret1')
+
+  const superQuiz = (await call(base, '/api/quizzes', { method: 'POST', cookie: root, json: { ...geography, title: 'Общий квиз' } })).body
+  const regQuizA = (await call(base, '/api/quizzes', { method: 'POST', cookie: regACookie, json: { ...geography, title: 'Квиз А' } })).body
+  const regQuizB = (await call(base, '/api/quizzes', { method: 'POST', cookie: regBCookie, json: { ...geography, title: 'Квиз Б' } })).body
+  assert.equal(regQuizA.regionId, regA.id)
+
+  const regAList = (await call(base, '/api/quizzes', { cookie: regACookie })).body.quizzes
+  assert.deepEqual(regAList.map((item) => [item.title, item.editable]), [['Квиз А', true], ['Общий квиз', false]])
+
+  // Regional не может править/удалять общий квиз и не видит квиз чужого региона.
+  assert.equal((await call(base, `/api/quizzes/${superQuiz.id}`, { method: 'PUT', cookie: regACookie, json: geography })).status, 403)
+  assert.equal((await call(base, `/api/quizzes/${superQuiz.id}`, { method: 'DELETE', cookie: regACookie })).status, 403)
+  assert.equal((await call(base, `/api/quizzes/${regQuizB.id}`, { cookie: regACookie })).status, 404)
+
+  // Super видит и редактирует региональные квизы.
+  const superList = (await call(base, '/api/quizzes', { cookie: root })).body.quizzes
+  assert.equal(superList.some((item) => item.id === regQuizA.id), true)
+  const superEdited = await call(base, `/api/quizzes/${regQuizA.id}`, { method: 'PUT', cookie: root, json: { ...geography, title: 'Квиз А+' } })
+  assert.equal(superEdited.status, 200)
+  assert.equal(superEdited.body.title, 'Квиз А+')
+
+  // Админы организаций видят общие + квизы своего региона.
+  const launchA = (await call(base, '/api/admin/launch-quizzes', { cookie: orgACookie })).body.quizzes.map((item) => item.id)
+  const launchB = (await call(base, '/api/admin/launch-quizzes', { cookie: orgBCookie })).body.quizzes.map((item) => item.id)
+  assert.equal(launchA.includes(superQuiz.id), true)
+  assert.equal(launchA.includes(regQuizA.id), true)
+  assert.equal(launchA.includes(regQuizB.id), false)
+  assert.equal(launchB.includes(regQuizA.id), false)
+
+  // Удаление регионального админа не скрывает его региональные квизы.
+  const regAdmins = (await call(base, '/api/admin/regional-admins', { cookie: root })).body.admins
+  const regQaId = regAdmins.find((a) => a.login === 'reg.qa').id
+  assert.equal((await call(base, `/api/admin/regional-admins/${regQaId}`, { method: 'DELETE', cookie: root })).status, 200)
+  assert.equal((await call(base, '/api/quizzes', { cookie: root })).body.quizzes.some((item) => item.id === regQuizA.id), true)
+  assert.equal((await call(base, '/api/admin/launch-quizzes', { cookie: orgACookie })).body.quizzes.some((item) => item.id === regQuizA.id), true)
+
+  assert.equal((await call(base, `/api/quizzes/${regQuizA.id}`, { method: 'DELETE', cookie: root })).status, 200)
 })

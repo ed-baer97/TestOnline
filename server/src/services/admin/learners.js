@@ -3,10 +3,8 @@ import { generatePassword, loginBaseFromName, readPassword } from '../../domain/
 import { fail } from '../../domain/errors.js'
 import { classCaption } from '../../domain/structure.js'
 import { cleanLabel, cleanText } from '../../domain/text.js'
-import * as organizationsRepo from '../../repositories/organizations.js'
-import * as regionsRepo from '../../repositories/regions.js'
 import * as usersRepo from '../../repositories/users.js'
-import { allocateAccountWithRetry, changePassword, createAccount, profile } from '../accounts.js'
+import { allocateAccountWithRetry, changePassword, createAccount, invalidateUserCache, profile } from '../accounts.js'
 import { classInOrg, resolveTargetOrgId } from './scope.js'
 
 function mapLearner(row) {
@@ -21,20 +19,8 @@ function mapLearner(row) {
 
 const LEARNERS_PAGE = 100
 
-export async function learnerTargets(actor) {
-  assertRole(actor, 'super')
-  const [regions, organizations] = await Promise.all([
-    regionsRepo.listRegions(),
-    organizationsRepo.listAllOrganizations(),
-  ])
-  return {
-    regions: regions.sort((a, b) => a.name.localeCompare(b.name, 'ru')),
-    organizations: organizations.sort((a, b) => a.name.localeCompare(b.name, 'ru')),
-  }
-}
-
 export async function listLearners(actor, query = {}) {
-  const organizationId = await resolveTargetOrgId(actor, typeof query.organizationId === 'string' ? query.organizationId : null)
+  const organizationId = await resolveTargetOrgId(actor)
   const limit = Math.min(500, Math.max(1, Number(query.limit) || LEARNERS_PAGE))
   const offset = Math.max(0, Number(query.offset) || 0)
   const classId = typeof query.classId === 'string' && query.classId ? query.classId : null
@@ -58,7 +44,7 @@ async function createLearnerWithAutoLogin({ password, displayName, organizationI
 }
 
 export async function createLearner(actor, input) {
-  const organizationId = await resolveTargetOrgId(actor, input?.organizationId)
+  const organizationId = await resolveTargetOrgId(actor)
   const klass = await classInOrg(input?.classId, organizationId)
   const displayName = cleanLabel(input?.displayName, 2, 80, 'Имя')
   const rawLogin = cleanText(input?.login)
@@ -84,25 +70,22 @@ export async function createLearner(actor, input) {
 }
 
 export async function updateLearner(actor, id, input) {
-  assertRole(actor, 'org', 'super')
-  const current = actor.role === 'org'
-    ? await usersRepo.findLearner(id, actor.organizationId)
-    : await usersRepo.findLearnerById(id)
+  assertRole(actor, 'org')
+  const current = await usersRepo.findLearner(id, actor.organizationId)
   if (!current) fail('Тестируемый не найден', 404)
-  const orgId = actor.role === 'org' ? actor.organizationId : current.organization_id
-  const klass = await classInOrg(input?.classId, orgId)
+  const klass = await classInOrg(input?.classId, actor.organizationId)
   const displayName = cleanLabel(input?.displayName, 2, 80, 'Имя')
   const password = readPassword(input?.password)
   await usersRepo.updateLearner(id, { displayName, classId: klass.id })
   await changePassword(id, password)
+  invalidateUserCache(id)
   const user = await profile(id)
   return { ...user, classLabel: classCaption(klass) }
 }
 
 export async function deleteLearner(actor, id) {
-  assertRole(actor, 'org', 'super')
-  const changes = actor.role === 'org'
-    ? await usersRepo.deleteLearner(id, actor.organizationId)
-    : await usersRepo.deleteLearnerById(id)
+  assertRole(actor, 'org')
+  const changes = await usersRepo.deleteLearner(id, actor.organizationId)
   if (!changes) fail('Тестируемый не найден', 404)
+  invalidateUserCache(id)
 }

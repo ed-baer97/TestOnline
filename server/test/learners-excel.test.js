@@ -31,13 +31,14 @@ test('выгрузка логинов и паролей в Excel: RU/KK, орг�
   const regionalActor = { id: 'reg1', role: 'regional', regionId: 'r1' }
 
   await assert.rejects(() => exportLearnersWorkbook(regionalActor, { learners: [{ login: 'a', password: '123' }] }), (err) => err.status === 403)
+  await assert.rejects(() => exportLearnersWorkbook(superActor, { learners: [{ login: 'a', password: '123' }] }), (err) => err.status === 403)
   await assert.rejects(() => exportLearnersWorkbook(orgActor, { learners: [] }), /Список для выгрузки пуст/)
   await assert.rejects(
-    () => exportLearnersWorkbook(superActor, { learners: Array.from({ length: 5001 }, () => ({ login: 'a', password: 'b' })) }),
+    () => exportLearnersWorkbook(orgActor, { learners: Array.from({ length: 5001 }, () => ({ login: 'a', password: 'b' })) }),
     /до 5000/,
   )
 
-  const ruBuf = await exportLearnersWorkbook(superActor, {
+  const ruBuf = await exportLearnersWorkbook(orgActor, {
     lang: 'ru',
     organizationName: 'Школа №3',
     learners: [

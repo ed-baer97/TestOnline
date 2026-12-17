@@ -1,21 +1,22 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { PageHeader } from '../../components/kit.jsx'
-import { GroupChecks } from '../../components/admin/ui.jsx'
+import { BANDS } from '../../lib/bands.js'
 import { blankFrame, blankQuestion, useLessonEditor } from '../../state/admin/materials.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 import { LessonQuestionPane, LessonSlidePane, LessonVideoPane } from './lessonEditorParts.jsx'
 
-export function LessonEditor() {
+export function LessonEditor({ me = null }) {
   const { lang, t } = useI18n()
   const { id } = useParams()
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const defaultRegionId = me?.role === 'regional' ? (me.regionId || null) : null
   const {
     isNew, title, setTitle, titleKk, setTitleKk, contentLang, setContentLang, format, setFormat, sections, sectionId, setSectionId,
-    groups, setGroups, slides, setSlides, videoName, videoUrl, saving, uploadProgress, uploadingLang, statuses, hasContent,
-    questions, setQuestions, error, notice, ready, patchSlide, moveSlide, upload, importQuestionsExcel, pickVideo, removeVideo, clearVersion, save, remove,
-  } = useLessonEditor(id, navigate, params.get('section') || '', params.get('band') || '')
+    band, setBand, slides, setSlides, videoName, videoUrl, saving, uploadProgress, uploadingLang, statuses, hasContent,
+    questions, setQuestions, error, notice, ready, editable, lessonRegionId, patchSlide, moveSlide, upload, importQuestionsExcel, pickVideo, removeVideo, clearVersion, save, remove,
+  } = useLessonEditor(id, navigate, params.get('section') || '', params.get('band') || '', defaultRegionId)
   const [activePane, setActivePane] = useState('settings')
   const [slideIndex, setSlideIndex] = useState(0)
   const [questionIndex, setQuestionIndex] = useState(0)
@@ -24,7 +25,24 @@ export function LessonEditor() {
     if (window.confirm(t('Удалить урок «{name}»?', { name: pick(lang, title, titleKk) }))) remove()
   }
 
+  const backPath = band ? `/admin/materials?band=${encodeURIComponent(band)}` : '/admin/materials'
+
   if (!ready && !error) return <p className="muted">{t('Загрузка…')}</p>
+  if (!isNew && ready && !editable) {
+    return (
+      <section className="stack">
+        <PageHeader backTo={backPath} backLabel="К материалам" title={pick(lang, title, titleKk) || t('Урок')} />
+        <p className="form-error">{t('Общий урок платформы можно только просматривать.')}</p>
+        <div className="row-actions">
+          <Link className="primary" to={`/admin/materials/${id}/play`}>{t('Открыть')}</Link>
+        </div>
+      </section>
+    )
+  }
+
+  const compatibleSections = sections.filter(
+    (section) => section.band === band && (!section.regionId || (lessonRegionId && section.regionId === lessonRegionId)),
+  )
 
   const effectivePane = format === 'video' && activePane === 'slide'
     ? 'video'
@@ -93,10 +111,10 @@ export function LessonEditor() {
     <form className="stack" onSubmit={save}>
       <PageHeader
         crumbs={[
-          { to: '/admin/materials', label: t('Материалы') },
+          { to: backPath, label: t('Материалы') },
           { label: lessonHeading },
         ]}
-        backTo="/admin/materials"
+        backTo={backPath}
         backLabel="К материалам"
         title={t(isNew ? 'Новый урок' : 'Редактор урока')}
       />
@@ -243,20 +261,31 @@ export function LessonEditor() {
                   <input value={titleKk} onChange={(event) => setTitleKk(event.target.value)} placeholder="Күн жүйесі" />
                 </label>
               </div>
-              <label>
-                {t('Раздел')}
-                <select value={sectionId} onChange={(event) => setSectionId(event.target.value)}>
-                  <option value="">{t('Выберите раздел')}</option>
-                  {sections.map((section) => (
-                    <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
-                  ))}
-                </select>
-              </label>
-              <div className="stack">
-                <span className="muted">{t('Показывать классам')}</span>
-                <GroupChecks groups={groups} onChange={setGroups} />
-                <p className="muted">{t('Для каждой отмеченной группы создаётся отдельный урок. Если для группы урока нет, материал ей не показывается.')}</p>
+              <div className="scope-grid">
+                <label>
+                  {t('Возрастная группа')}
+                  <select value={band} disabled={!isNew} onChange={(event) => setBand(event.target.value)}>
+                    {BANDS.map((item) => (
+                      <option key={item.id} value={item.id}>{t(item.label)}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {t('Раздел')}
+                  <select value={sectionId} onChange={(event) => setSectionId(event.target.value)} disabled={compatibleSections.length === 0}>
+                    <option value="">{t('Выберите раздел')}</option>
+                    {compatibleSections.map((section) => (
+                      <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
+                    ))}
+                  </select>
+                </label>
               </div>
+              {compatibleSections.length === 0 && (
+                <p className="muted">{t('Для этой возрастной группы ещё нет разделов. Создайте раздел на странице «Материалы».')}</p>
+              )}
+              {!isNew && (
+                <p className="muted">{t('Чтобы перенести материал в другую возрастную группу, скопируйте урок в списке материалов.')}</p>
+              )}
               <div className="stack">
                 <span className="muted">{t('Формат материала')}</span>
                 <div className="tone-row">

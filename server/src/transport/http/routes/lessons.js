@@ -6,6 +6,7 @@ import {
   assignLessonSection,
   checkLesson,
   copyLessonForGroups,
+  copyLessonToSection,
   createLesson,
   createLessonSection,
   deleteLesson,
@@ -19,6 +20,7 @@ import {
   openLessonFile,
   openLessonMedia,
   reorderLesson,
+  reorderLessonSection,
   saveLessonVideo,
   updateLesson,
   updateLessonSection,
@@ -141,6 +143,9 @@ export function registerLessonRoutes(app) {
   app.post('/api/admin/lessons/:id/copies', guard, route(async (req, res) => {
     res.status(201).json({ lessons: await copyLessonForGroups(req.user, req.params.id, req.body?.groups) })
   }))
+  app.post('/api/admin/lessons/:id/copy', guard, route(async (req, res) => {
+    res.status(201).json(await copyLessonToSection(req.user, req.params.id, req.body?.sectionId))
+  }))
   app.patch('/api/admin/lessons/:id', guard, largeLessonJson, route(async (req, res) => {
     res.json(await updateLesson(req.user, req.params.id, req.body || {}))
   }))
@@ -149,13 +154,16 @@ export function registerLessonRoutes(app) {
     res.json({ ok: true })
   }))
   app.get('/api/admin/lesson-sections', guard, route(async (req, res) => {
-    res.json({ sections: await listLessonSections(req.user) })
+    res.json({ sections: await listLessonSections(req.user, req.query.band || null) })
   }))
   app.post('/api/admin/lesson-sections', guard, route(async (req, res) => {
     res.status(201).json(await createLessonSection(req.user, req.body || {}))
   }))
   app.patch('/api/admin/lesson-sections/:id', guard, route(async (req, res) => {
     res.json(await updateLessonSection(req.user, req.params.id, req.body || {}))
+  }))
+  app.patch('/api/admin/lesson-sections/:id/order', guard, route(async (req, res) => {
+    res.json(await reorderLessonSection(req.user, req.params.id, req.body || {}))
   }))
   app.delete('/api/admin/lesson-sections/:id', guard, route(async (req, res) => {
     await deleteLessonSection(req.user, req.params.id)

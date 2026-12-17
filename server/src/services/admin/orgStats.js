@@ -30,7 +30,7 @@ export async function orgStats(actor, requestedOrgId = null) {
     statsRepo.aggregateOrgLearnerStats(org.id),
     statsRepo.aggregateOrgLessonStats(org.id),
     statsRepo.aggregateOrgLessonAnswerChoices(org.id),
-    statsRepo.listAllLessons(),
+    statsRepo.listLessonsForRegionStats(org.regionId),
     statsRepo.listOrgPrivateResults(org.id),
   ])
   const quizIds = [...new Set(resultRows.map((row) => row.quiz_id).filter(Boolean))]

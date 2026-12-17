@@ -9,20 +9,17 @@ import * as classesRepo from '../../repositories/classes.js'
 import * as organizationsRepo from '../../repositories/organizations.js'
 import * as tracksRepo from '../../repositories/tracks.js'
 import * as usersRepo from '../../repositories/users.js'
-import { changePassword, clearUserCache, createAccount, invalidateUserCache, profile } from '../accounts.js'
-import { mustOrg, mustRegion, orgInRegion } from './scope.js'
+import { changePassword, clearUserCache, createAccount, invalidateRegisterOptionsCache, invalidateUserCache, profile } from '../accounts.js'
+import { mustOrg, orgInRegion } from './scope.js'
 import { invalidateStatsCache } from './platformStats.js'
 
-function actorRegionId(actor, regionId) {
-  assertRole(actor, 'regional', 'super')
-  if (actor.role === 'regional') return actor.regionId
-  if (!regionId || typeof regionId !== 'string') fail('Выберите регион')
-  return regionId
+function actorRegionId(actor) {
+  assertRole(actor, 'regional')
+  return actor.regionId
 }
 
-export async function listOrganizations(actor, regionId = null) {
-  const id = actorRegionId(actor, regionId)
-  if (actor.role === 'super') await mustRegion(id)
+export async function listOrganizations(actor) {
+  const id = actorRegionId(actor)
   const rows = await organizationsRepo.listOrganizations(id)
   const ids = rows.map((org) => org.id)
   const learners = await usersRepo.learnerCountsByOrganization(ids)
@@ -55,8 +52,7 @@ async function assertGroupsFree(orgId, groups) {
 }
 
 export async function createOrganization(actor, input) {
-  const regionId = actorRegionId(actor, input?.regionId)
-  if (actor.role === 'super') await mustRegion(regionId)
+  const regionId = actorRegionId(actor)
   const name = cleanLabel(input?.name, 2, 120, 'Название организации')
   const nameKk = optionalLabel(input?.nameKk, 120, 'Название организации')
   const groups = readGroups(input)
@@ -73,6 +69,7 @@ export async function createOrganization(actor, input) {
     createdAt: new Date().toISOString(),
   })
   invalidateStatsCache()
+  invalidateRegisterOptionsCache()
   return mustOrg(id)
 }
 
@@ -88,22 +85,22 @@ export async function updateOrganization(actor, id, input) {
   await organizationsRepo.updateOrganization(id, { name, nameKk, districtId, groups })
   clearUserCache()
   invalidateStatsCache()
+  invalidateRegisterOptionsCache()
   return mustOrg(id)
 }
 
 export async function deleteOrganization(actor, id) {
-  assertRole(actor, 'regional', 'super')
-  if (actor.role === 'regional') await orgInRegion(id, actor.regionId)
-  else await mustOrg(id)
+  assertRole(actor, 'regional')
+  await orgInRegion(id, actor.regionId)
   const admins = await usersRepo.countOrgAdmins(id)
   const classes = await classesRepo.countClasses(id)
   const tracks = await tracksRepo.countTracks(id)
   const learners = await usersRepo.countLearnersInOrganization(id)
   if (admins || classes || tracks || learners) fail('Сначала удалите администраторов, классы и тестируемых')
-  await usersRepo.deletePendingOrgRequestsByOrganization(id)
   await organizationsRepo.deleteOrganization(id)
   clearUserCache()
   invalidateStatsCache()
+  invalidateRegisterOptionsCache()
 }
 
 export async function listOrgAdmins(actor) {
@@ -142,6 +139,7 @@ export async function updateOrgAdmin(actor, id, input) {
   const password = readPassword(input?.password)
   await usersRepo.updateOrgAdmin(id, { displayName, organizationId: org.id })
   await changePassword(id, password)
+  invalidateUserCache(id)
   return profile(id)
 }
 
@@ -150,46 +148,5 @@ export async function deleteOrgAdmin(actor, id) {
   const current = await usersRepo.findOrgAdminInRegion(id, actor.regionId)
   if (!current) fail('Администратор не найден', 404)
   await usersRepo.deleteUser(id)
-  invalidateUserCache(id)
-}
-
-export async function listOrgRequests(actor, regionId = null) {
-  assertRole(actor, 'regional', 'super')
-  const scopedRegionId = actor.role === 'regional' ? actor.regionId : (regionId || null)
-  const rows = await usersRepo.listPendingOrgRequests(scopedRegionId)
-  return rows.map((row) => ({
-    id: row.id,
-    login: row.login,
-    email: row.email || '',
-    displayName: row.display_name || row.login,
-    organizationId: row.organization_id,
-    organizationName: row.organization_name,
-    organizationNameKk: row.organization_name_kk || '',
-    regionId: row.region_id,
-    regionName: row.region_name,
-    regionNameKk: row.region_name_kk || '',
-    createdAt: row.created_at,
-  }))
-}
-
-export async function approveOrgAdminRequest(actor, id) {
-  assertRole(actor, 'regional', 'super')
-  const scopedRegionId = actor.role === 'regional' ? actor.regionId : null
-  const pending = await usersRepo.findPendingOrgRequest(id, scopedRegionId)
-  if (!pending) fail('Заявка не найдена', 404)
-  const changes = await usersRepo.approveOrgRequest(id)
-  if (!changes) fail('Заявка не найдена', 404)
-  invalidateUserCache(id)
-  invalidateStatsCache()
-  return profile(id)
-}
-
-export async function rejectOrgAdminRequest(actor, id) {
-  assertRole(actor, 'regional', 'super')
-  const scopedRegionId = actor.role === 'regional' ? actor.regionId : null
-  const pending = await usersRepo.findPendingOrgRequest(id, scopedRegionId)
-  if (!pending) fail('Заявка не найдена', 404)
-  const changes = await usersRepo.deletePendingOrgRequest(id)
-  if (!changes) fail('Заявка не найдена', 404)
   invalidateUserCache(id)
 }

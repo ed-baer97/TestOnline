@@ -116,13 +116,13 @@ export async function platformStats(actor, requestedRegionId = null) {
   ] = await Promise.all([
     statsRepo.listRegionDistricts(regionId),
     statsRepo.listRegionOrganizations(regionId),
-    statsRepo.listAllLessons(),
+    statsRepo.listLessonsForRegionStats(regionId),
     statsRepo.listRegionLearners(regionId),
     statsRepo.aggregateRegionLessonOrgStats(regionId),
     statsRepo.countRegionActiveLearners(regionId),
     statsRepo.aggregateRegionOrgActiveLearners(regionId),
     statsRepo.aggregateRegionLessonAnswerChoices(regionId),
-    statsRepo.listPlatformQuizzes(),
+    statsRepo.listPlatformQuizzes(regionId),
     statsRepo.listRegionQuizResults(regionId),
   ])
 

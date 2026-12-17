@@ -11,21 +11,34 @@ export default function Register() {
   const {
     loaded,
     roles,
+    kinds,
+    kind,
+    changeKind,
     regions,
     districts,
     organizations,
+    tracks,
+    studentClasses,
     role,
     setRole,
     grade,
     setGrade,
     liter,
     setLiter,
+    trackId,
+    changeTrack,
+    trackName,
+    setTrackName,
+    classId,
+    setClassId,
+    groupName,
+    setGroupName,
     regionId,
     changeRegion,
     districtId,
     changeDistrict,
     organizationId,
-    setOrganizationId,
+    changeOrganization,
     firstName,
     setFirstName,
     lastName,
@@ -59,11 +72,9 @@ export default function Register() {
             <Brand to="/" />
             <EnvControls />
           </div>
-          <h1>{t(created.pending ? 'Заявка отправлена' : 'Регистрация завершена')}</h1>
+          <h1>{t('Регистрация завершена')}</h1>
           <p className="muted">
-            {t(created.pending
-              ? 'Сохраните логин. Доступ к кабинету откроется после подтверждения заявки администратором области.'
-              : 'Сохраните логин — он понадобится для входа в кабинет.')}
+            {t('Сохраните логин — он понадобится для входа в кабинет.')}
           </p>
           {created.classLabel && <p>{t('Ваш класс')}: <strong>{t(created.classLabel)}</strong></p>}
           <div className="register-login-box">
@@ -76,12 +87,21 @@ export default function Register() {
             </button>
           </div>
           <button className="primary" type="button" onClick={enterCabinet}>
-            {t(created.pending ? 'Перейти ко входу' : 'Перейти в кабинет')}
+            {t('Перейти в кабинет')}
           </button>
         </div>
       </main>
     )
   }
+
+  const isStudent = kind === 'student'
+  const customTrack = !tracks.length || trackId === '__custom__'
+  const customGroup = customTrack || !studentClasses.length || classId === '__custom__'
+  const canSubmit = Boolean(
+    organizationId && (isStudent
+      ? (customTrack ? trackName.trim() : trackId) && (customGroup ? groupName.trim() : classId)
+      : grade && liter.trim()),
+  )
 
   return (
     <main className="auth">
@@ -91,7 +111,23 @@ export default function Register() {
           <EnvControls />
         </div>
         <h1>{t('Регистрация')}</h1>
-        <p className="muted">{t('Укажите фамилию и имя, школу, класс и литер. Логин создастся автоматически.')}</p>
+        <p className="muted">
+          {t(isStudent
+            ? 'Укажите фамилию и имя, учебное заведение, курс и группу. Логин создастся автоматически.'
+            : 'Укажите фамилию и имя, школу, класс и литер. Логин создастся автоматически.')}
+        </p>
+        <div className="mode-tabs" role="group" aria-label={t('Тип обучения')}>
+          {kinds.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={kind === item.id ? 'primary' : 'ghost'}
+              onClick={() => changeKind(item.id)}
+            >
+              {t(item.label)}
+            </button>
+          ))}
+        </div>
         {roles.length > 1 && (
           <label>
             {t('Роль')}
@@ -139,8 +175,8 @@ export default function Register() {
           </label>
         )}
         <label>
-          {t('Школа')}
-          <select value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} disabled={!organizations.length}>
+          {t(isStudent ? 'Учебное заведение' : 'Школа')}
+          <select value={organizationId} onChange={(event) => changeOrganization(event.target.value)} disabled={!organizations.length}>
             {!organizations.length && <option value="">{t('Нет организаций')}</option>}
             {organizations.map((item) => (
               <option key={item.id} value={item.id}>{pick(lang, item.name, item.nameKk)}</option>
@@ -148,27 +184,82 @@ export default function Register() {
           </select>
         </label>
         {loaded && !organizations.length && (
-          <p className="muted">{t('Пока нет доступных школ для регистрации. Обратитесь к администратору.')}</p>
+          <p className="muted">
+            {t(isStudent
+              ? 'В выбранном регионе пока нет вузов и колледжей для регистрации.'
+              : 'В выбранном регионе пока нет школ для регистрации.')}
+          </p>
         )}
-        <label>
-          {t('Класс')}
-          <select value={grade} onChange={(event) => setGrade(event.target.value)}>
-            <option value="">{t('Выберите класс')}</option>
-            {Array.from({ length: 11 }, (_, index) => index + 1).map((item) => (
-              <option key={item} value={item}>{t('{n} класс', { n: item })}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('Литер')}
-          <input
-            value={liter}
-            maxLength={3}
-            placeholder={t('Например, а')}
-            autoCapitalize="off"
-            onChange={(event) => setLiter(event.target.value)}
-          />
-        </label>
+        {isStudent ? (
+          <>
+            {tracks.length > 0 && (
+              <label>
+                {t('Курс')}
+                <select value={trackId} onChange={(event) => changeTrack(event.target.value)}>
+                  {tracks.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                  <option value="__custom__">{t('+ Другой курс')}</option>
+                </select>
+              </label>
+            )}
+            {customTrack && (
+              <label>
+                {t('Название курса')}
+                <input
+                  value={trackName}
+                  maxLength={40}
+                  placeholder={t('Например, 1 курс')}
+                  onChange={(event) => setTrackName(event.target.value)}
+                />
+              </label>
+            )}
+            {!customTrack && studentClasses.length > 0 && (
+              <label>
+                {t('Группа')}
+                <select value={classId} onChange={(event) => setClassId(event.target.value)}>
+                  {studentClasses.map((item) => (
+                    <option key={item.id} value={item.id}>{item.name}</option>
+                  ))}
+                  <option value="__custom__">{t('+ Другая группа')}</option>
+                </select>
+              </label>
+            )}
+            {customGroup && (
+              <label>
+                {t('Название группы')}
+                <input
+                  value={groupName}
+                  maxLength={20}
+                  placeholder={t('Например, ИС-21')}
+                  onChange={(event) => setGroupName(event.target.value)}
+                />
+              </label>
+            )}
+          </>
+        ) : (
+          <>
+            <label>
+              {t('Класс')}
+              <select value={grade} onChange={(event) => setGrade(event.target.value)}>
+                <option value="">{t('Выберите класс')}</option>
+                {Array.from({ length: 11 }, (_, index) => index + 1).map((item) => (
+                  <option key={item} value={item}>{t('{n} класс', { n: item })}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              {t('Литер')}
+              <input
+                value={liter}
+                maxLength={3}
+                placeholder={t('Например, а')}
+                autoCapitalize="off"
+                onChange={(event) => setLiter(event.target.value)}
+              />
+            </label>
+          </>
+        )}
         <label>
           {t('Пароль')}
           <input
@@ -180,7 +271,7 @@ export default function Register() {
           />
         </label>
         {error && <p className="form-error">{t(error)}</p>}
-        <button className="primary" type="submit" disabled={pending || !organizationId || !grade || !liter.trim()}>
+        <button className="primary" type="submit" disabled={pending || !canSubmit}>
           {t(pending ? 'Регистрация…' : 'Зарегистрироваться')}
         </button>
         <Link className="text-link" to="/login">{t('Уже есть аккаунт? Войти')}</Link>

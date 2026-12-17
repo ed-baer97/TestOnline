@@ -1,31 +1,57 @@
 import crypto from 'node:crypto'
 import { assertRole } from '../../domain/access.js'
 import { fail } from '../../domain/errors.js'
+import { GROUP_KEYS, bandFromRow, readBand } from '../../domain/structure.js'
 import { optionalLabel, sameText } from '../../domain/text.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import * as repo from '../../repositories/lessonSections.js'
+import { assertCanEditLesson, assertCanEditSection, canEditSection, mustLesson } from './access.js'
 
 function mapSection(row) {
   return {
     id: row.id,
     name: row.name || '',
     nameKk: row.name_kk || '',
+    band: row.band || null,
+    regionId: row.region_id || null,
+    regionName: row.region_name || '',
+    regionNameKk: row.region_name_kk || '',
     sortOrder: row.sort_order,
   }
 }
 
 function brief(row) {
   if (!row) return null
-  return { id: row.section_id, name: row.name || '', nameKk: row.name_kk || '', sortOrder: row.sort_order }
+  return {
+    id: row.section_id,
+    name: row.name || '',
+    nameKk: row.name_kk || '',
+    band: row.band || null,
+    regionId: row.region_id || null,
+    sortOrder: row.sort_order,
+  }
 }
 
-async function uniqueName(name, nameKk, exceptId = '') {
-  const rows = await repo.listSections()
-  if (rows.some((row) => row.id !== exceptId && (
-    (name && row.name && sameText(row.name, name))
+function hasSameSectionName(row, name, nameKk) {
+  return (name && row.name && sameText(row.name, name))
     || (nameKk && row.name_kk && sameText(row.name_kk, nameKk))
-  ))) {
+}
+
+async function uniqueName(name, nameKk, exceptId = '', regionId = null, band = null) {
+  const rows = regionId ? await repo.listSections(regionId, band) : await repo.listGlobalSections(band)
+  if (rows.some((row) => row.id !== exceptId && hasSameSectionName(row, name, nameKk))) {
     fail('Раздел с таким названием уже есть')
+  }
+}
+
+export function assertSectionCompatible(section, lessonRegionId = null, expectedBand = null) {
+  if (!lessonRegionId) {
+    if (section.regionId) fail('Общий урок можно поместить только в общий раздел')
+  } else if (section.regionId && section.regionId !== lessonRegionId) {
+    fail('Раздел не найден', 404)
+  }
+  if (expectedBand && section.band && section.band !== expectedBand) {
+    fail('Раздел относится к другой возрастной группе')
   }
 }
 
@@ -57,61 +83,98 @@ export async function detachLesson(lessonId) {
   await repo.deleteLessonPlacement(lessonId)
 }
 
-export async function listLessonSections(actor) {
-  assertRole(actor, 'super')
-  return (await repo.listSections()).map(mapSection)
+export async function listLessonSections(actor, band = null) {
+  assertRole(actor, 'super', 'regional')
+  const chosenBand = band ? readBand(band) : null
+  const rows = await repo.listSections(actor.role === 'regional' ? actor.regionId : null, chosenBand)
+  return rows.map((row) => {
+    const section = mapSection(row)
+    return { ...section, editable: canEditSection(actor, section) }
+  })
 }
 
 export async function createLessonSection(actor, input) {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
+  const band = readBand(input?.band)
   const name = optionalLabel(input?.name, 80, 'Название раздела')
   const nameKk = optionalLabel(input?.nameKk, 80, 'Название раздела')
   if (!name && !nameKk) fail('Название раздела: от 2 до 80 символов')
-  await uniqueName(name, nameKk)
+  const regionId = actor.role === 'regional' ? actor.regionId : null
+  await uniqueName(name, nameKk, '', regionId, band)
   const id = crypto.randomUUID()
   await repo.insertSection({
     id,
     name,
     nameKk,
-    sortOrder: await repo.nextSort(),
+    band,
+    regionId,
+    sortOrder: await repo.nextSort(band),
     createdAt: new Date().toISOString(),
   })
-  return requireSection(id)
+  const created = await requireSection(id)
+  return { ...created, editable: true }
 }
 
 export async function updateLessonSection(actor, id, input) {
-  assertRole(actor, 'super')
+  assertRole(actor, 'super', 'regional')
   const current = await requireSection(id)
+  assertCanEditSection(actor, current)
   const name = input?.name === undefined ? current.name : optionalLabel(input.name, 80, 'Название раздела')
   const nameKk = input?.nameKk === undefined ? current.nameKk : optionalLabel(input.nameKk, 80, 'Название раздела')
   if (!name && !nameKk) fail('Название раздела: от 2 до 80 символов')
-  await uniqueName(name, nameKk, id)
-  await repo.updateSection(id, { name, nameKk })
-  return requireSection(id)
+  const nextBand = input?.band === undefined ? current.band : readBand(input.band)
+  if (nextBand !== current.band && (await repo.countSectionLessons(id)) > 0) {
+    fail('Нельзя сменить возрастную группу у раздела с уроками')
+  }
+  await uniqueName(name, nameKk, id, current.regionId, nextBand)
+  await repo.updateSection(id, { name, nameKk, band: nextBand })
+  const updated = await requireSection(id)
+  return { ...updated, editable: true }
 }
 
 export async function deleteLessonSection(actor, id) {
-  assertRole(actor, 'super')
-  await requireSection(id)
+  assertRole(actor, 'super', 'regional')
+  const current = await requireSection(id)
+  assertCanEditSection(actor, current)
   await repo.deleteSection(id)
 }
 
 export async function assignLessonSection(actor, lessonId, sectionId) {
-  assertRole(actor, 'super')
-  const lesson = await lessonsRepo.lessonExists(lessonId)
-  if (!lesson) fail('Урок не найден', 404)
+  assertRole(actor, 'super', 'regional')
+  const lesson = await mustLesson(lessonId)
+  assertCanEditLesson(actor, lesson)
   const section = await requireSection(sectionId)
+  assertSectionCompatible(section, lesson.region_id || null, bandFromRow(lesson))
   await placeLesson(lessonId, sectionId)
-  return section
+  return { ...section, editable: canEditSection(actor, section) }
+}
+
+export async function reorderLessonSection(actor, sectionId, input = {}) {
+  assertRole(actor, 'super', 'regional')
+  const section = await requireSection(sectionId)
+  assertCanEditSection(actor, section)
+  if (!section.band) return { ok: true }
+  const rows = await repo.listSectionsInBucket(section.band, actor.role === 'regional' ? actor.regionId : null)
+  const ids = rows.map((row) => row.id)
+  const from = ids.indexOf(sectionId)
+  if (from < 0) return { ok: true }
+  const to = typeof input?.neighborId === 'string' && input.neighborId
+    ? ids.indexOf(input.neighborId)
+    : from + (Number(input?.direction) < 0 ? -1 : 1)
+  if (to >= 0 && to < ids.length && to !== from) {
+    ;[ids[from], ids[to]] = [ids[to], ids[from]]
+    await repo.saveSectionOrder(ids)
+  }
+  return { ok: true }
 }
 
 export async function reorderLesson(actor, lessonId, input = {}) {
-  assertRole(actor, 'super')
-  const lesson = await lessonsRepo.lessonExists(lessonId)
-  if (!lesson) fail('Урок не найден', 404)
+  assertRole(actor, 'super', 'regional')
+  const lesson = await mustLesson(lessonId)
+  assertCanEditLesson(actor, lesson)
   const placement = await repo.findPlacement(lessonId)
   const sectionId = placement?.section_id || null
-  const rows = await lessonsRepo.listLessonsInBucket(sectionId)
+  const rows = await lessonsRepo.listLessonsInBucket(sectionId, actor.role === 'regional' ? actor.regionId : null)
   const ids = rows.map((row) => row.id)
   const from = ids.indexOf(lessonId)
   if (from < 0) return { ok: true }
@@ -123,4 +186,48 @@ export async function reorderLesson(actor, lessonId, input = {}) {
     await lessonsRepo.saveLessonOrder(ids, sectionId)
   }
   return { ok: true }
+}
+
+// Старые разделы без band автоматически закрепляются или расщепляются по возрастным группам их уроков.
+export async function migrateSectionsToBands() {
+  const sections = await repo.listUnbandedSections()
+  for (const section of sections) {
+    const lessons = await repo.listSectionLessonGroups(section.id)
+    const byBand = new Map()
+    for (const lesson of lessons) {
+      const band = bandFromRow(lesson)
+      if (!band) continue
+      if (!byBand.has(band)) byBand.set(band, [])
+      byBand.get(band).push(lesson.id)
+    }
+    const foundBands = GROUP_KEYS.filter((key) => byBand.has(key))
+    if (foundBands.length === 0) {
+      await repo.setSectionBand(section.id, bandFromRow(section) || 'grades_5_9')
+      continue
+    }
+    const [firstBand, ...otherBands] = foundBands
+    await repo.setSectionBand(section.id, firstBand)
+    const regionId = section.region_id || null
+    for (const band of otherBands) {
+      const existingRows = regionId ? await repo.listSections(regionId, band) : await repo.listGlobalSections(band)
+      const matched = existingRows.find(
+        (row) => (row.region_id || null) === regionId && hasSameSectionName(row, section.name, section.name_kk),
+      )
+      let targetId = matched?.id || ''
+      if (!targetId) {
+        targetId = crypto.randomUUID()
+        await repo.insertSection({
+          id: targetId,
+          name: section.name,
+          nameKk: section.name_kk || '',
+          band,
+          regionId,
+          sortOrder: section.sort_order ?? await repo.nextSort(band),
+          createdAt: section.created_at || new Date().toISOString(),
+        })
+      }
+      await repo.reassignLessonsToSection(byBand.get(band), targetId)
+    }
+  }
+  return sections.length
 }

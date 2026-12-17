@@ -1,4 +1,4 @@
-import { ensureDemoLesson, migrateLessonFiles, splitSharedLessons } from './lessons/index.js'
+import { ensureDemoLesson, migrateLessonFiles, migrateSectionsToBands, splitSharedLessons } from './lessons/index.js'
 import { ensureSuperAdmin } from './accounts.js'
 
 let boot
@@ -11,6 +11,8 @@ export function bootAdmin() {
       if (moved) console.log(`Картинки слайдов перенесены на диск: ${moved}`)
       const split = await splitSharedLessons()
       if (split) console.log(`Уроки разделены по группам: ${split}`)
+      const migratedSections = await migrateSectionsToBands()
+      if (migratedSections) console.log(`Разделы распределены по группам: ${migratedSections}`)
       return user
     })().catch((error) => {
       boot = null

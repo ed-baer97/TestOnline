@@ -38,6 +38,23 @@ export function useMaterialList() {
     await load()
   }
 
+  async function reorderSection(sectionId, direction, neighborId) {
+    try {
+      await api.reorderLessonSection(sectionId, neighborId ? { direction, neighborId } : { direction })
+      dropStatsCache()
+      await load()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function copyLesson(lessonId, sectionId) {
+    const copied = await api.copyLessonToSection(lessonId, sectionId)
+    dropStatsCache()
+    await load()
+    return copied
+  }
+
   async function moveLesson(lessonId, sectionId) {
     try {
       await api.assignLessonSection(lessonId, sectionId)
@@ -58,7 +75,7 @@ export function useMaterialList() {
     }
   }
 
-  return { lessons, sections, error, createSection, saveSection, removeSection, moveLesson, reorderLesson }
+  return { lessons, sections, error, createSection, saveSection, removeSection, reorderSection, copyLesson, moveLesson, reorderLesson }
 }
 
 export function useMaterialCatalog() {

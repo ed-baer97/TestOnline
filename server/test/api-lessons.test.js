@@ -70,6 +70,10 @@ test('уроки по HTTP: список, правка, тест, картинк
   assert.deepEqual(list.body.lessons.map(({ id, ...lesson }) => lesson), [{
     title: 'Солнечная система',
     titleKk: 'Күн жүйесі',
+    regionId: null,
+    regionName: '',
+    regionNameKk: '',
+    editable: true,
     format: 'slides',
     groups: { grades_1_4: false, grades_5_9: true, grades_10_11: false, students: false },
     section: null,
@@ -83,7 +87,10 @@ test('уроки по HTTP: список, правка, тест, картинк
     best: null,
   }])
   const demoId = list.body.lessons[0].id
-  expectError(await call(base, '/api/lessons', { cookie: who.regional }), 403, 'Недостаточно прав')
+  const regList = await call(base, '/api/lessons', { cookie: who.regional })
+  assert.equal(regList.status, 200)
+  assert.equal(regList.body.lessons[0].id, demoId)
+  assert.equal(regList.body.lessons[0].editable, false)
   const orgList = await call(base, '/api/lessons', { cookie: who.org })
   assert.equal(orgList.status, 200)
   assert.deepEqual(orgList.body.lessons.map((item) => item.id), [demoId])
@@ -91,7 +98,7 @@ test('уроки по HTTP: список, правка, тест, картинк
 
   const demo = (await call(base, `/api/lessons/${demoId}`, { cookie: who.pupil })).body
   assert.deepEqual(Object.keys(demo), [
-    'id', 'title', 'titleKk', 'format', 'groups', 'section',
+    'id', 'title', 'titleKk', 'regionId', 'regionName', 'regionNameKk', 'editable', 'format', 'groups', 'section',
     'slideCount', 'slideCountKk', 'questionCount', 'questionCountKk',
     'hasVideo', 'hasVideoKk', 'languages', 'best',
     'lang', 'available', 'slides', 'video', 'questions', 'attempts',
@@ -558,27 +565,69 @@ test('порядок видео по HTTP: 1-й остаётся первым, �
   const sec = (await call(base, '/api/admin/lesson-sections', {
     method: 'POST',
     cookie: root,
-    json: { name: 'Серия видео', nameKk: 'Бейне топтамасы' },
+    json: { name: 'Серия видео', nameKk: 'Бейне топтамасы', band: 'grades_5_9' },
   })).body
   assert.equal(sec.nameKk, 'Бейне топтамасы')
+  assert.equal(sec.band, 'grades_5_9')
 
-  const mk = (title, groups = { grades_5_9: true }) => call(base, '/api/admin/lessons', {
+  const secJunior = (await call(base, '/api/admin/lesson-sections', {
+    method: 'POST',
+    cookie: root,
+    json: { name: 'Серия для малышей', band: 'grades_1_4' },
+  })).body
+  assert.equal(secJunior.band, 'grades_1_4')
+
+  const sec2 = (await call(base, '/api/admin/lesson-sections', {
+    method: 'POST',
+    cookie: root,
+    json: { name: 'Вторая тема', band: 'grades_5_9' },
+  })).body
+
+  const mk = (title, sectionId = sec.id) => call(base, '/api/admin/lessons', {
     method: 'POST',
     cookie: root,
     json: {
       title,
       format: 'video',
-      sectionId: sec.id,
-      groups,
+      sectionId,
       questions: [{ text: 'Вопрос?', correctIndex: 0, options: [{ text: 'Да' }, { text: 'Нет' }] }],
     },
   }).then((r) => r.body)
 
-  const v1 = await mk('Видео 1', { grades_1_4: true })
-  const v2 = await mk('Видео 2', { grades_5_9: true })
+  const v1 = await mk('Видео 1')
+  const v2 = await mk('Видео 2')
   assert.equal(v1.section.nameKk, 'Бейне топтамасы')
-  assert.equal(v1.groups.grades_1_4, true)
+  assert.equal(v1.section.band, 'grades_5_9')
+  assert.equal(v1.groups.grades_5_9, true)
   assert.equal(v2.groups.grades_5_9, true)
+
+  expectError(
+    await call(base, `/api/admin/lessons/${v1.id}/section`, {
+      method: 'PATCH',
+      cookie: root,
+      json: { sectionId: secJunior.id },
+    }),
+    400,
+    'Раздел относится к другой возрастной группе',
+  )
+
+  const copied = await call(base, `/api/admin/lessons/${v1.id}/copy`, {
+    method: 'POST',
+    cookie: root,
+    json: { sectionId: secJunior.id },
+  })
+  assert.equal(copied.status, 201)
+  assert.equal(copied.body.section.id, secJunior.id)
+  assert.equal(copied.body.groups.grades_1_4, true)
+
+  const reorderedSec = await call(base, `/api/admin/lesson-sections/${sec2.id}/order`, {
+    method: 'PATCH',
+    cookie: root,
+    json: { direction: -1, neighborId: sec.id },
+  })
+  assert.equal(reorderedSec.status, 200)
+  const bandSections = (await call(base, '/api/admin/lesson-sections?band=grades_5_9', { cookie: root })).body.sections.map((item) => item.id)
+  assert.deepEqual(bandSections, [sec2.id, sec.id])
   const list1 = (await call(base, '/api/lessons', { cookie: root })).body.lessons
     .filter((item) => item.section?.id === sec.id)
     .map((item) => item.title)
@@ -594,4 +643,86 @@ test('порядок видео по HTTP: 1-й остаётся первым, �
     .filter((item) => item.section?.id === sec.id)
     .map((item) => item.title)
   assert.deepEqual(list2, ['Видео 2', 'Видео 1'])
+})
+
+test('региональные уроки и разделы: видимость и права super и regional', async (t) => {
+  const server = await startServer()
+  t.after(() => server.close())
+  const { base } = server
+  const root = await login(base, 'root', 'rootpass')
+
+  const regA = (await call(base, '/api/admin/regions', { method: 'POST', cookie: root, json: { name: 'Регион А' } })).body
+  const regB = (await call(base, '/api/admin/regions', { method: 'POST', cookie: root, json: { name: 'Регион Б' } })).body
+  await call(base, '/api/admin/regional-admins', { method: 'POST', cookie: root, json: { login: 'reg.a', password: 'secret1', displayName: 'Рег А', regionId: regA.id } })
+  await call(base, '/api/admin/regional-admins', { method: 'POST', cookie: root, json: { login: 'reg.b', password: 'secret1', displayName: 'Рег Б', regionId: regB.id } })
+  const regACookie = await login(base, 'reg.a', 'secret1')
+  const regBCookie = await login(base, 'reg.b', 'secret1')
+
+  const orgA = (await call(base, '/api/admin/organizations', { method: 'POST', cookie: regACookie, json: { name: 'Школа А', groups: { grades_5_9: true } } })).body
+  const orgB = (await call(base, '/api/admin/organizations', { method: 'POST', cookie: regBCookie, json: { name: 'Школа Б', groups: { grades_5_9: true } } })).body
+  await call(base, '/api/admin/org-admins', { method: 'POST', cookie: regACookie, json: { login: 'org.a', password: 'secret1', displayName: 'Орг А', organizationId: orgA.id } })
+  await call(base, '/api/admin/org-admins', { method: 'POST', cookie: regBCookie, json: { login: 'org.b', password: 'secret1', displayName: 'Орг Б', organizationId: orgB.id } })
+  const orgACookie = await login(base, 'org.a', 'secret1')
+  const orgBCookie = await login(base, 'org.b', 'secret1')
+
+  const classA = (await call(base, '/api/admin/classes', { method: 'POST', cookie: orgACookie, json: { grade: 5, name: '5а' } })).body
+  const classB = (await call(base, '/api/admin/classes', { method: 'POST', cookie: orgBCookie, json: { grade: 5, name: '5б' } })).body
+  await call(base, '/api/admin/learners', { method: 'POST', cookie: orgACookie, json: { login: 'pupil.a', password: 'secret1', displayName: 'Уч А', classId: classA.id } })
+  await call(base, '/api/admin/learners', { method: 'POST', cookie: orgBCookie, json: { login: 'pupil.b', password: 'secret1', displayName: 'Уч Б', classId: classB.id } })
+  const pupilACookie = await login(base, 'pupil.a', 'secret1')
+  const pupilBCookie = await login(base, 'pupil.b', 'secret1')
+
+  const globalLesson = (await call(base, '/api/admin/lessons', {
+    method: 'POST',
+    cookie: root,
+    json: { title: 'Общий урок', format: 'video', ...quizPart },
+  })).body
+
+  const secA = (await call(base, '/api/admin/lesson-sections', {
+    method: 'POST',
+    cookie: regACookie,
+    json: { name: 'Раздел А', band: 'grades_5_9' },
+  })).body
+  assert.equal(secA.regionId, regA.id)
+
+  // Региональный раздел не мешает super создать общий раздел с таким же именем.
+  const globalSameName = await call(base, '/api/admin/lesson-sections', {
+    method: 'POST',
+    cookie: root,
+    json: { name: 'Раздел А', band: 'grades_5_9' },
+  })
+  assert.equal(globalSameName.status, 201)
+  assert.equal(globalSameName.body.regionId, null)
+
+  const lessonA = (await call(base, '/api/admin/lessons', {
+    method: 'POST',
+    cookie: regACookie,
+    json: { title: 'Урок региона А', format: 'video', sectionId: secA.id, ...quizPart },
+  })).body
+  assert.equal(lessonA.regionId, regA.id)
+  assert.equal(lessonA.editable, true)
+
+  // Глобальный урок нельзя редактировать/удалять региональному админу, а чужой регион — 404.
+  expectError(await call(base, `/api/admin/lessons/${globalLesson.id}`, { method: 'PATCH', cookie: regACookie, json: { title: 'Хак', format: 'video', ...quizPart } }), 403, 'Недостаточно прав')
+  expectError(await call(base, `/api/admin/lessons/${globalLesson.id}`, { method: 'DELETE', cookie: regACookie }), 403, 'Недостаточно прав')
+  expectError(await call(base, `/api/admin/lessons/${lessonA.id}`, { method: 'PATCH', cookie: regBCookie, json: { title: 'Хак', format: 'video', ...quizPart } }), 404, 'Урок не найден')
+  expectError(await call(base, `/api/admin/lesson-sections/${secA.id}`, { method: 'DELETE', cookie: regBCookie }), 404, 'Раздел не найден')
+
+  // Суперадмин может править региональный урок.
+  const superEdit = await call(base, `/api/admin/lessons/${lessonA.id}`, {
+    method: 'PATCH',
+    cookie: root,
+    json: { title: 'Урок А (обновлён)', format: 'video', sectionId: secA.id, ...quizPart },
+  })
+  assert.equal(superEdit.status, 200)
+  assert.equal(superEdit.body.regionId, regA.id)
+
+  // Видимость: Регион А видит и общий, и свой; Регион Б — только общий.
+  assert.equal((await call(base, '/api/lessons', { cookie: orgACookie })).body.lessons.some((item) => item.id === lessonA.id), true)
+  assert.equal((await call(base, '/api/lessons', { cookie: pupilACookie })).body.lessons.some((item) => item.id === lessonA.id), true)
+  assert.equal((await call(base, '/api/lessons', { cookie: orgBCookie })).body.lessons.some((item) => item.id === lessonA.id), false)
+  assert.equal((await call(base, '/api/lessons', { cookie: pupilBCookie })).body.lessons.some((item) => item.id === lessonA.id), false)
+  expectError(await call(base, `/api/lessons/${lessonA.id}`, { cookie: pupilBCookie }), 404, 'Урок не найден')
+
+  assert.equal((await call(base, `/api/admin/lessons/${lessonA.id}`, { method: 'DELETE', cookie: regACookie })).status, 200)
 })

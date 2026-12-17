@@ -20,11 +20,9 @@ export const SCHOOL_GROUPS = {
   students: false,
 }
 
-function regionOf(actor, regionId) {
-  assertRole(actor, 'super', 'regional')
-  if (actor.role === 'regional') return actor.regionId
-  if (!regionId || typeof regionId !== 'string') fail('Регион не найден', 404)
-  return regionId
+function regionOf(actor) {
+  assertRole(actor, 'regional')
+  return actor.regionId
 }
 
 export async function schoolsTemplate(lang = 'ru') {
@@ -82,8 +80,8 @@ async function districtIdFor(actor, regionId, districts, label) {
   return created.id
 }
 
-export async function importSchools(actor, buffer, requestedRegionId) {
-  const regionId = regionOf(actor, requestedRegionId)
+export async function importSchools(actor, buffer) {
+  const regionId = regionOf(actor)
   await mustRegion(regionId)
   const sheet = await loadFirstSheet(buffer, { emptyMessage: 'Файл пустой' })
   const rows = readRows(sheet)

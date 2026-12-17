@@ -12,6 +12,10 @@ export async function countLessons() {
   return count('SELECT COUNT(*) AS n FROM lessons')
 }
 
+export async function countLessonsInRegion(regionId) {
+  return count('SELECT COUNT(*) AS n FROM lessons WHERE region_id = ?', regionId)
+}
+
 // Демо-урок всегда для 5–9 классов.
 export async function insertSeedLesson({ id, title, titleKk = '', seedKey, slides, questions, slidesKk = [], questionsKk = [], createdAt, updatedAt }) {
   await db.run(
@@ -44,29 +48,78 @@ export async function fillSeedLessonKazakh(id, { titleKk, slidesKk, questionsKk 
 }
 
 const LESSON_SUMMARY_SELECT = `
-  id, title, title_kk, seed_key, grades_1_4, grades_5_9, grades_10_11, students,
-  format, video_mime, video_name, video_mime_kk, video_name_kk, sort_order, created_at, updated_at,
-  CASE WHEN slides LIKE '[%' THEN jsonb_array_length(slides::jsonb) ELSE 0 END AS slide_count,
-  CASE WHEN slides_kk LIKE '[%' THEN jsonb_array_length(slides_kk::jsonb) ELSE 0 END AS slide_count_kk,
-  CASE WHEN questions LIKE '[%' THEN jsonb_array_length(questions::jsonb) ELSE 0 END AS question_count,
-  CASE WHEN questions_kk LIKE '[%' THEN jsonb_array_length(questions_kk::jsonb) ELSE 0 END AS question_count_kk
+  l.id, l.title, l.title_kk, l.seed_key, l.region_id,
+  r.name AS region_name, r.name_kk AS region_name_kk,
+  l.grades_1_4, l.grades_5_9, l.grades_10_11, l.students,
+  l.format, l.video_mime, l.video_name, l.video_mime_kk, l.video_name_kk, l.sort_order, l.created_at, l.updated_at,
+  CASE WHEN l.slides LIKE '[%' THEN jsonb_array_length(l.slides::jsonb) ELSE 0 END AS slide_count,
+  CASE WHEN l.slides_kk LIKE '[%' THEN jsonb_array_length(l.slides_kk::jsonb) ELSE 0 END AS slide_count_kk,
+  CASE WHEN l.questions LIKE '[%' THEN jsonb_array_length(l.questions::jsonb) ELSE 0 END AS question_count,
+  CASE WHEN l.questions_kk LIKE '[%' THEN jsonb_array_length(l.questions_kk::jsonb) ELSE 0 END AS question_count_kk
 `
 
 export async function listAllLessons() {
-  return db.all(`SELECT ${LESSON_SUMMARY_SELECT} FROM lessons ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`)
+  return db.all(
+    `SELECT ${LESSON_SUMMARY_SELECT}
+       FROM lessons l
+       LEFT JOIN regions r ON r.id = l.region_id
+      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+  )
+}
+
+export async function listLessonsForRegion(regionId) {
+  return db.all(
+    `SELECT ${LESSON_SUMMARY_SELECT}
+       FROM lessons l
+       LEFT JOIN regions r ON r.id = l.region_id
+      WHERE l.region_id IS NULL OR l.region_id = ?
+      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+    regionId,
+  )
 }
 
 // band подставляется в SQL как имя колонки, поэтому допускаются только ключи групп.
-export async function listLessonsForBand(band) {
+export async function listLessonsForBand(band, regionId = null) {
   if (!GROUP_KEYS.includes(band)) throw new Error(`Неизвестная группа: ${band}`)
-  return db.all(`SELECT ${LESSON_SUMMARY_SELECT} FROM lessons WHERE ${band} = 1 ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`)
+  if (regionId) {
+    return db.all(
+      `SELECT ${LESSON_SUMMARY_SELECT}
+         FROM lessons l
+         LEFT JOIN regions r ON r.id = l.region_id
+        WHERE l.${band} = 1 AND (l.region_id IS NULL OR l.region_id = ?)
+        ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+      regionId,
+    )
+  }
+  return db.all(
+    `SELECT ${LESSON_SUMMARY_SELECT}
+       FROM lessons l
+       LEFT JOIN regions r ON r.id = l.region_id
+      WHERE l.${band} = 1 AND l.region_id IS NULL
+      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+  )
 }
 
-export async function listLessonsForBands(bands) {
+export async function listLessonsForBands(bands, regionId = null) {
   const valid = bands.filter((band) => GROUP_KEYS.includes(band))
   if (valid.length === 0) return []
+  const bandWhere = `(${valid.map((band) => `l.${band} = 1`).join(' OR ')})`
+  if (regionId) {
+    return db.all(
+      `SELECT ${LESSON_SUMMARY_SELECT}
+         FROM lessons l
+         LEFT JOIN regions r ON r.id = l.region_id
+        WHERE ${bandWhere} AND (l.region_id IS NULL OR l.region_id = ?)
+        ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+      regionId,
+    )
+  }
   return db.all(
-    `SELECT ${LESSON_SUMMARY_SELECT} FROM lessons WHERE (${valid.map((band) => `${band} = 1`).join(' OR ')}) ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
+    `SELECT ${LESSON_SUMMARY_SELECT}
+       FROM lessons l
+       LEFT JOIN regions r ON r.id = l.region_id
+      WHERE ${bandWhere} AND l.region_id IS NULL
+      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
   )
 }
 
@@ -79,23 +132,27 @@ export async function setLessonSortOrder(id, sortOrder) {
   await db.run('UPDATE lessons SET sort_order = ? WHERE id = ?', sortOrder, id)
 }
 
-export async function listLessonsInBucket(sectionId = null) {
+export async function listLessonsInBucket(sectionId = null, regionId = null) {
+  const regionClause = regionId ? ' AND l.region_id = ?' : ''
+  const regionParams = regionId ? [regionId] : []
   if (sectionId) {
     return db.all(
       `SELECT l.id
        FROM lessons l
        JOIN lesson_section_lessons link ON link.lesson_id = l.id
-       WHERE link.section_id = ?
+       WHERE link.section_id = ?${regionClause}
        ORDER BY COALESCE(l.sort_order, link.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
       sectionId,
+      ...regionParams,
     )
   }
   return db.all(
     `SELECT l.id
      FROM lessons l
      LEFT JOIN lesson_section_lessons link ON link.lesson_id = l.id
-     WHERE link.section_id IS NULL
+     WHERE link.section_id IS NULL${regionClause}
      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+    ...regionParams,
   )
 }
 
@@ -116,7 +173,13 @@ export async function saveLessonOrder(orderedIds, sectionId = null) {
 }
 
 export async function findLesson(id) {
-  return db.get('SELECT * FROM lessons WHERE id = ?', id)
+  return db.get(
+    `SELECT l.*, r.name AS region_name, r.name_kk AS region_name_kk
+       FROM lessons l
+       LEFT JOIN regions r ON r.id = l.region_id
+      WHERE l.id = ?`,
+    id,
+  )
 }
 
 export async function listMultiGroupLessonIds() {
@@ -146,15 +209,16 @@ export async function lessonExists(id) {
   return db.get('SELECT id FROM lessons WHERE id = ?', id)
 }
 
-export async function insertLesson({ id, title, titleKk = '', seedKey, groups, format, slides, questions, slidesKk = [], questionsKk = [], sortOrder = 0, createdAt, updatedAt }) {
+export async function insertLesson({ id, title, titleKk = '', seedKey, regionId = null, groups, format, slides, questions, slidesKk = [], questionsKk = [], sortOrder = 0, createdAt, updatedAt }) {
   await db.run(
     `INSERT INTO lessons (
-      id, title, title_kk, seed_key, grades_1_4, grades_5_9, grades_10_11, students, format, slides, questions, slides_kk, questions_kk, sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, title, title_kk, seed_key, region_id, grades_1_4, grades_5_9, grades_10_11, students, format, slides, questions, slides_kk, questions_kk, sort_order, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     title,
     titleKk,
     seedKey,
+    regionId || null,
     ...groupNumbers(groups),
     format,
     JSON.stringify(slides),

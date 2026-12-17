@@ -139,6 +139,44 @@ export async function deleteRegionalAdmin(id) {
   return result.changes
 }
 
+export async function countHostsInRegion(regionId) {
+  return count("SELECT COUNT(*) AS n FROM users WHERE role = 'host' AND region_id = ?", regionId)
+}
+
+export async function listHosts(regionId = null) {
+  if (regionId) {
+    return db.all(
+      `SELECT u.id, u.login, u.display_name, u.region_id, r.name AS region_name, r.name_kk AS region_name_kk
+       FROM users u LEFT JOIN regions r ON r.id = u.region_id
+       WHERE u.role = 'host' AND u.region_id = ?`,
+      regionId,
+    )
+  }
+  return db.all(
+    `SELECT u.id, u.login, u.display_name, u.region_id, r.name AS region_name, r.name_kk AS region_name_kk
+     FROM users u LEFT JOIN regions r ON r.id = u.region_id
+     WHERE u.role = 'host'`,
+  )
+}
+
+export async function findHost(id, regionId = null) {
+  if (regionId) {
+    return db.get("SELECT id, region_id FROM users WHERE id = ? AND role = 'host' AND region_id = ?", id, regionId)
+  }
+  return db.get("SELECT id, region_id FROM users WHERE id = ? AND role = 'host'", id)
+}
+
+export async function updateHost(id, { displayName, regionId }) {
+  await db.run("UPDATE users SET display_name = ?, region_id = ? WHERE id = ? AND role = 'host'", displayName, regionId, id)
+}
+
+export async function deleteHost(id, regionId = null) {
+  const result = regionId
+    ? await db.run("DELETE FROM users WHERE id = ? AND role = 'host' AND region_id = ?", id, regionId)
+    : await db.run("DELETE FROM users WHERE id = ? AND role = 'host'", id)
+  return result.changes
+}
+
 // Администраторы организаций
 
 export async function countOrgAdmins(organizationId) {
@@ -173,62 +211,6 @@ export async function findOrgAdminInRegion(id, regionId) {
     id,
     regionId,
   )
-}
-
-export async function listPendingOrgRequests(regionId = null) {
-  if (regionId) {
-    return db.all(
-      `SELECT u.id, u.login, u.email, u.display_name, u.created_at,
-              u.organization_id, o.name AS organization_name, o.name_kk AS organization_name_kk,
-              o.region_id, r.name AS region_name, r.name_kk AS region_name_kk
-       FROM users u
-       JOIN organizations o ON o.id = u.organization_id
-       JOIN regions r ON r.id = o.region_id
-       WHERE u.role = 'org' AND u.status = 'pending' AND o.region_id = ?
-       ORDER BY u.created_at DESC`,
-      regionId,
-    )
-  }
-  return db.all(
-    `SELECT u.id, u.login, u.email, u.display_name, u.created_at,
-            u.organization_id, o.name AS organization_name, o.name_kk AS organization_name_kk,
-            o.region_id, r.name AS region_name, r.name_kk AS region_name_kk
-     FROM users u
-     JOIN organizations o ON o.id = u.organization_id
-     JOIN regions r ON r.id = o.region_id
-     WHERE u.role = 'org' AND u.status = 'pending'
-     ORDER BY u.created_at DESC`,
-  )
-}
-
-export async function findPendingOrgRequest(id, regionId = null) {
-  if (regionId) {
-    return db.get(
-      `SELECT u.id, u.login, u.email, u.display_name, u.organization_id
-       FROM users u JOIN organizations o ON o.id = u.organization_id
-       WHERE u.id = ? AND u.role = 'org' AND u.status = 'pending' AND o.region_id = ?`,
-      id,
-      regionId,
-    )
-  }
-  return db.get(
-    "SELECT id, login, email, display_name, organization_id FROM users WHERE id = ? AND role = 'org' AND status = 'pending'",
-    id,
-  )
-}
-
-export async function approveOrgRequest(id) {
-  const result = await db.run("UPDATE users SET status = 'active' WHERE id = ? AND role = 'org' AND status = 'pending'", id)
-  return result.changes
-}
-
-export async function deletePendingOrgRequest(id) {
-  const result = await db.run("DELETE FROM users WHERE id = ? AND role = 'org' AND status = 'pending'", id)
-  return result.changes
-}
-
-export async function deletePendingOrgRequestsByOrganization(organizationId) {
-  await db.run("DELETE FROM users WHERE organization_id = ? AND role = 'org' AND status = 'pending'", organizationId)
 }
 
 export async function updateOrgAdmin(id, { displayName, organizationId }) {
@@ -319,10 +301,6 @@ export async function findLearner(id, organizationId) {
   )
 }
 
-export async function findLearnerById(id) {
-  return db.get("SELECT id, organization_id FROM users WHERE id = ? AND role = 'learner'", id)
-}
-
 export async function updateLearner(id, { displayName, classId }) {
   await db.run('UPDATE users SET display_name = ?, class_id = ? WHERE id = ?', displayName, classId, id)
 }
@@ -337,10 +315,6 @@ async function removeLearner(id, sql, ...params) {
 
 export function deleteLearner(id, organizationId) {
   return removeLearner(id, "DELETE FROM users WHERE id = ? AND role = 'learner' AND organization_id = ?", organizationId)
-}
-
-export function deleteLearnerById(id) {
-  return removeLearner(id, "DELETE FROM users WHERE id = ? AND role = 'learner'")
 }
 
 // Логины в нижнем регистре, которые уже заняты. Запрос идёт пачками по 500, чтобы не упереться в лимит параметров.

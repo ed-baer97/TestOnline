@@ -1,4 +1,5 @@
 import crypto from 'node:crypto'
+import { fail } from '../domain/errors.js'
 import { readLang } from '../domain/lesson.js'
 import { normalizeQuiz } from '../domain/quiz.js'
 import * as quizzesRepo from '../repositories/quizzes.js'
@@ -91,4 +92,81 @@ export async function updateQuiz(id, userId, input) {
 
 export async function deleteQuiz(id, userId) {
   return (await quizzesRepo.deleteQuiz(id, userId)) > 0
+}
+
+export async function listQuizzesForActor(actor) {
+  if (actor?.role === 'super') {
+    const items = await quizzesRepo.listSuperQuizSummaries()
+    return items.map((item) => ({ ...item, editable: true }))
+  }
+  if (actor?.role === 'regional') {
+    const items = await quizzesRepo.listRegionQuizSummaries(actor.regionId)
+    return items.map((item) => ({ ...item, editable: item.regionId === actor.regionId }))
+  }
+  const items = await quizzesRepo.listQuizSummaries(actor?.id)
+  return items.map((item) => ({ ...item, editable: true }))
+}
+
+export async function listLaunchQuizzesForRegion(regionId) {
+  return quizzesRepo.listRegionQuizSummaries(regionId)
+}
+
+export async function getLaunchQuizForRegion(id, regionId) {
+  return quizzesRepo.findLaunchQuizForRegion(id, regionId)
+}
+
+export async function getQuizForActor(id, actor, { forEdit = false } = {}) {
+  const quiz = await quizzesRepo.findQuizById(id)
+  if (!quiz) return null
+  if (actor?.role === 'host') {
+    if (quiz.userId !== actor.id || quiz.regionId) return null
+    return { ...quiz, editable: true }
+  }
+  if (actor?.role === 'super') {
+    if (quiz.ownerRole !== 'super' && !quiz.regionId) return null
+    return { ...quiz, editable: true }
+  }
+  if (actor?.role === 'regional') {
+    if (quiz.regionId === actor.regionId) return { ...quiz, editable: true }
+    if (quiz.ownerRole === 'super' && !quiz.regionId) {
+      if (forEdit) fail('Недостаточно прав', 403)
+      return { ...quiz, editable: false }
+    }
+    return null
+  }
+  return null
+}
+
+export async function createQuizForActor(actor, input) {
+  const quiz = normalizeQuiz(input)
+  const now = new Date().toISOString()
+  const id = crypto.randomUUID()
+  const regionId = actor?.role === 'regional' ? actor.regionId : null
+  await quizzesRepo.insertQuiz({
+    id,
+    userId: actor.id,
+    regionId,
+    title: quiz.title,
+    questions: quiz.questions,
+    lang: readLang(input?.lang),
+    createdAt: now,
+    updatedAt: now,
+  })
+  return getQuizForActor(id, actor)
+}
+
+export async function updateQuizForActor(id, actor, input) {
+  const existing = await getQuizForActor(id, actor, { forEdit: true })
+  if (!existing) return null
+  const quiz = normalizeQuiz(input)
+  const now = new Date().toISOString()
+  const changes = await quizzesRepo.updateQuizById(id, { title: quiz.title, questions: quiz.questions, updatedAt: now })
+  if (changes === 0) return null
+  return getQuizForActor(id, actor)
+}
+
+export async function deleteQuizForActor(id, actor) {
+  const existing = await getQuizForActor(id, actor, { forEdit: true })
+  if (!existing) return false
+  return (await quizzesRepo.deleteQuizById(id)) > 0
 }
