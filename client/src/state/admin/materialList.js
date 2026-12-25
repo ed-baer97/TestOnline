@@ -2,13 +2,17 @@ import { useEffect, useState } from 'react'
 import { api } from '../../api/index.js'
 import { dropStatsCache } from './platformStats.js'
 
-export function useMaterialList() {
+export function useMaterialList(audience = 'education') {
+  const isEmployees = audience === 'employees'
   const [lessons, setLessons] = useState(null)
   const [sections, setSections] = useState([])
   const [error, setError] = useState('')
 
   function load() {
-    return Promise.all([api.lessons(), api.lessonSections()])
+    return Promise.all([
+      api.lessons(isEmployees ? 'employees' : undefined),
+      api.lessonSections(isEmployees ? 'employees' : undefined),
+    ])
       .then(([data, sectionsData]) => {
         setLessons(data.lessons)
         setSections(sectionsData.sections)
@@ -18,10 +22,11 @@ export function useMaterialList() {
 
   useEffect(() => {
     load()
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audience])
 
   async function createSection(body) {
-    await api.createLessonSection(body)
+    await api.createLessonSection(isEmployees ? { ...body, audience: 'employees' } : body)
     dropStatsCache()
     await load()
   }

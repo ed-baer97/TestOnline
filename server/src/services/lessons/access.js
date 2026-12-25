@@ -31,6 +31,16 @@ export async function orgBands(actor) {
 }
 
 export async function canSee(actor, row) {
+  const audience = row.audience === 'employees' ? 'employees' : 'education'
+  if (actor.role === 'employee') {
+    if (audience !== 'employees') return false
+    return !row.region_id || row.region_id === actor.regionId
+  }
+  if (audience === 'employees') {
+    if (actor.role === 'super') return true
+    if (actor.role === 'regional') return row.region_id == null || row.region_id === actor.regionId
+    return false
+  }
   if (actor.role === 'super') return true
   if (actor.role === 'regional') return row.region_id == null || row.region_id === actor.regionId
   if (actor.role === 'org') {

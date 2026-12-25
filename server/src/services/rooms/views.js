@@ -6,6 +6,7 @@ export function publicInfo(room) {
     playerCount: room.players.size,
     joinable: room.status === 'lobby',
     access: room.audience?.kind === 'private' ? 'private' : 'public',
+    ...(room.audience?.scope === 'employees' ? { scope: 'employees' } : {}),
   }
 }
 
@@ -104,6 +105,7 @@ export function viewFor(room, viewer, context = null) {
         : null,
       leaderboard: board.slice(0, 50).map(({ name, score, rank }) => ({ name, score, rank })),
       access: room.audience?.kind === 'private' ? 'private' : 'public',
+      ...(room.audience?.scope === 'employees' ? { scope: 'employees' } : {}),
       organizationName: room.audience?.organizationName || '',
       organizationNameKk: room.audience?.organizationNameKk || '',
       classLabel: room.audience?.classLabel || '',

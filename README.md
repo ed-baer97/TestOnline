@@ -136,6 +136,43 @@ docker compose up -d --build
 
 HTTPS: положите сертификаты в `deploy/certs`, раскомментируйте блок `443` в `deploy/nginx/default.conf`, добавьте порт `443:443` и том `./deploy/certs:/etc/nginx/certs:ro` сервису `web`, поставьте `COOKIE_SECURE=1`.
 
+## CI/CD и автодеплой (GitHub Actions + GHCR)
+
+Пайплайн `.github/workflows/ci-cd.yml` реализует доставку готовых образов через GitHub Container Registry:
+
+1. **Pull Request в `main`:** запускается `ci` (Node 22 + временный Postgres 16, `npm ci`, `npm run lint`, `npm test`, `npm run build`).
+2. **Push в `main`:** после успешного `ci` задача `publish` собирает и публикует образы `app` и `web` в `ghcr.io/<owner>/<repo>-{app,web}` с тегами `sha-<short>` и `latest`, а также метками OCI и `APP_VERSION`.
+3. **Деплой:** задача `deploy` (окружение `production`) копирует на сервер `docker-compose.prod.yml`, `deploy/backup.sh` и `deploy/deploy.sh`, затем запускает `deploy/deploy.sh`. Скрипт обновляет `app` и `web`, проверяет `healthcheck` и `/api/health` (включая совпадение `version`), а при сбое автоматически откатывается на предыдущую версию из `.env.release`.
+
+### Ручной деплой и откат
+
+В GitHub откройте **Actions → CI/CD → Run workflow**:
+
+- оставьте `image_tag` пустым — выполнится полная сборка и деплой текущей ветки;
+- укажите конкретный тег (например, `sha-a1b2c3d` или `latest`) — `ci` и `publish` пропустятся, а на сервер сразу выкатится выбранный образ из GHCR.
+
+### Подготовка сервера
+
+1. Установите Docker и Docker Compose, создайте отдельного пользователя деплоя и добавьте его в группу `docker`.
+2. Создайте каталог деплоя (по умолчанию `/opt/testonline`) и положите туда `.env` на основе `.env.example` (секреты хранятся только на сервере).
+3. Для схемы с внешним HTTPS-прокси (Caddy / системный Nginx) задайте в `.env` `HTTP_BIND=127.0.0.1` и `COOKIE_SECURE=1`.
+
+### Секреты окружения `production` в GitHub
+
+Обязательные:
+
+- `SERVER_HOST` — адрес или домен сервера;
+- `SERVER_USER` — пользователь для SSH-деплоя;
+- `SERVER_SSH_KEY` — приватный SSH-ключ пользователя деплоя.
+
+Необязательные:
+
+- `SERVER_PORT` — порт SSH (по умолчанию `22`);
+- `SERVER_DEPLOY_PATH` — каталог деплоя на сервере (по умолчанию `/opt/testonline`);
+- `SERVER_KNOWN_HOSTS` — отпечаток хоста для строгой проверки (`StrictHostKeyChecking=yes`);
+- `GHCR_PULL_USER` — логин для скачивания приватных образов GHCR (по умолчанию `github.actor`);
+- `GHCR_PULL_TOKEN` — токен с правом `read:packages` для приватных образов GHCR.
+
 ## Проверки
 
 `npm test` запускает три набора тестов:

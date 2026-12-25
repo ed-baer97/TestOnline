@@ -1,20 +1,20 @@
 import { db } from '../infrastructure/db/index.js'
 import { count } from './sql.js'
 
-const FIELDS = 's.id, s.name, s.name_kk, s.band, s.region_id, s.sort_order, s.created_at, r.name AS region_name, r.name_kk AS region_name_kk'
+const FIELDS = 's.id, s.name, s.name_kk, s.band, s.region_id, s.audience, s.sort_order, s.created_at, r.name AS region_name, r.name_kk AS region_name_kk'
 
-export async function listSections(regionId = null, band = null) {
-  const where = []
-  const params = []
+export async function listSections(regionId = null, band = null, audience = 'education') {
+  const where = ["COALESCE(s.audience, 'education') = ?"]
+  const params = [audience === 'employees' ? 'employees' : 'education']
   if (regionId) {
     where.push('(s.region_id IS NULL OR s.region_id = ?)')
     params.push(regionId)
   }
-  if (band) {
+  if (band && audience !== 'employees') {
     where.push('s.band = ?')
     params.push(band)
   }
-  const clause = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const clause = `WHERE ${where.join(' AND ')}`
   return db.all(
     `SELECT ${FIELDS}
        FROM lesson_sections s
@@ -25,10 +25,10 @@ export async function listSections(regionId = null, band = null) {
   )
 }
 
-export async function listGlobalSections(band = null) {
-  const where = ['s.region_id IS NULL']
-  const params = []
-  if (band) {
+export async function listGlobalSections(band = null, audience = 'education') {
+  const where = ['s.region_id IS NULL', "COALESCE(s.audience, 'education') = ?"]
+  const params = [audience === 'employees' ? 'employees' : 'education']
+  if (band && audience !== 'employees') {
     where.push('s.band = ?')
     params.push(band)
   }
@@ -60,23 +60,25 @@ export async function findSection(id) {
   )
 }
 
-export async function nextSort(band = null) {
-  const row = band
-    ? await db.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lesson_sections WHERE band = ?', band)
-    : await db.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lesson_sections')
+export async function nextSort(band = null, audience = 'education') {
+  const aud = audience === 'employees' ? 'employees' : 'education'
+  const row = band && aud !== 'employees'
+    ? await db.get("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lesson_sections WHERE band = ? AND COALESCE(audience, 'education') = ?", band, aud)
+    : await db.get("SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM lesson_sections WHERE COALESCE(audience, 'education') = ?", aud)
   return Number(row?.n || 0)
 }
 
-export async function insertSection({ id, name, nameKk = '', band, regionId = null, sortOrder, createdAt }) {
+export async function insertSection({ id, name, nameKk = '', band = null, regionId = null, audience = 'education', sortOrder, createdAt }) {
   await db.run(
     `INSERT INTO lesson_sections (
-      id, name, name_kk, band, region_id, sort_order, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      id, name, name_kk, band, region_id, audience, sort_order, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     name,
     nameKk,
-    band,
+    band || null,
     regionId || null,
+    audience === 'employees' ? 'employees' : 'education',
     sortOrder,
     createdAt,
   )
@@ -94,9 +96,14 @@ export async function updateSection(id, { name, nameKk = '', band }) {
   )
 }
 
-export async function listSectionsInBucket(band, regionId = null) {
-  const where = ['band = ?']
-  const params = [band]
+export async function listSectionsInBucket(band, regionId = null, audience = 'education') {
+  const aud = audience === 'employees' ? 'employees' : 'education'
+  const where = ["COALESCE(audience, 'education') = ?"]
+  const params = [aud]
+  if (aud !== 'employees') {
+    where.push('band = ?')
+    params.push(band)
+  }
   if (regionId) {
     where.push('region_id = ?')
     params.push(regionId)
@@ -122,7 +129,8 @@ export async function listUnbandedSections() {
   return db.all(
     `SELECT id, name, name_kk, region_id, sort_order, grades_1_4, grades_5_9, grades_10_11, students, created_at
        FROM lesson_sections
-      WHERE band IS NULL OR band = ''
+      WHERE COALESCE(audience, 'education') = 'education'
+        AND (band IS NULL OR band = '')
       ORDER BY sort_order ASC, created_at ASC, id ASC`,
   )
 }
@@ -171,7 +179,7 @@ export async function deleteSection(id) {
 
 export async function listPlacements() {
   return db.all(
-    `SELECT link.lesson_id, link.section_id, section.name, section.name_kk, section.band, section.region_id, section.sort_order
+    `SELECT link.lesson_id, link.section_id, section.name, section.name_kk, section.band, section.region_id, section.audience, section.sort_order
      FROM lesson_section_lessons link
      JOIN lesson_sections section ON section.id = link.section_id`,
   )
@@ -179,7 +187,7 @@ export async function listPlacements() {
 
 export async function findPlacement(lessonId) {
   return db.get(
-    `SELECT link.lesson_id, link.section_id, section.name, section.name_kk, section.band, section.region_id, section.sort_order
+    `SELECT link.lesson_id, link.section_id, section.name, section.name_kk, section.band, section.region_id, section.audience, section.sort_order
      FROM lesson_section_lessons link
      JOIN lesson_sections section ON section.id = link.section_id
      WHERE link.lesson_id = ?`,

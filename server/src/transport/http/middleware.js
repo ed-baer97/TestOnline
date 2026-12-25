@@ -76,6 +76,8 @@ function defersLargeJson(req) {
     path === '/api/admin/lessons'
     || path === '/api/admin/learners/bulk'
     || path === '/api/admin/learners/export'
+    || path === '/api/admin/employees/bulk'
+    || path === '/api/admin/employees/export'
     || path === '/api/export/excel'
   )) return true
   return req.method === 'PATCH' && /^\/api\/admin\/lessons\/[^/]+$/.test(path)

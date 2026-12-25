@@ -29,5 +29,23 @@ export {
   updateRegionalAdmin,
 } from './regions.js'
 export { createClass, createTrack, deleteClass, deleteTrack, structure, updateClass, updateTrack } from './structure.js'
+export {
+  createEmployee,
+  createEmployeeGroup,
+  deleteEmployee,
+  deleteEmployeeGroup,
+  listEmployeeGroups,
+  listEmployees,
+  updateEmployee,
+  updateEmployeeGroup,
+} from './employees.js'
+export {
+  employeesTemplate,
+  exportEmployeesWorkbook,
+  exportExistingEmployees,
+  importEmployees,
+  importEmployeesList,
+} from './employeesExcel.js'
+export { employeeStats } from './employeeStats.js'
 
 

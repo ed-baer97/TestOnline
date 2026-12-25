@@ -10,6 +10,21 @@ export const BANDS = [
 
 export const GROUP_KEYS = BANDS.map((band) => band.id)
 
+export const AUDIENCES = ['education', 'employees']
+
+export function readAudience(value) {
+  return value === 'employees' ? 'employees' : 'education'
+}
+
+export function emptyGroups() {
+  return {
+    grades_1_4: false,
+    grades_5_9: false,
+    grades_10_11: false,
+    students: false,
+  }
+}
+
 export function pickGroups(source) {
   const groups = {}
   for (const key of GROUP_KEYS) groups[key] = Boolean(source[key])

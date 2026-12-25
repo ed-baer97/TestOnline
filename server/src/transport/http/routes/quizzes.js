@@ -44,7 +44,7 @@ export function registerQuizRoutes(app) {
   }))
 
   app.get('/api/quizzes', requireQuizAuthor, route(async (req, res) => {
-    res.json({ quizzes: await listQuizzesForActor(req.user) })
+    res.json({ quizzes: await listQuizzesForActor(req.user, req.query.audience) })
   }))
 
   app.get('/api/quizzes/:id/export', requireQuizAuthor, route(async (req, res) => {

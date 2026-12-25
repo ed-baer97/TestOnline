@@ -13,10 +13,14 @@ function mapResult(row) {
   }
 }
 
-export async function insertResult({ id, userId, quizId, quizTitle, code, players, startedAt, finishedAt, access, organizationId, classId, band }) {
+export async function insertResult({ id, userId, quizId, quizTitle, code, players, startedAt, finishedAt, access, organizationId, classId, band, audience = 'education', regionId = null, employeeGroupId = null }) {
   const priv = access === 'private'
+  const emp = audience === 'employees'
   await db.run(
-    'INSERT INTO results (id, user_id, quiz_id, quiz_title, code, players, started_at, finished_at, access, organization_id, class_id, band) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    `INSERT INTO results (
+       id, user_id, quiz_id, quiz_title, code, players, started_at, finished_at, access,
+       organization_id, class_id, band, audience, region_id, employee_group_id
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     userId,
     quizId,
@@ -26,9 +30,12 @@ export async function insertResult({ id, userId, quizId, quizTitle, code, player
     startedAt,
     finishedAt,
     priv ? 'private' : 'public',
-    priv ? organizationId || null : null,
-    priv ? classId || null : null,
-    priv ? band || null : null,
+    priv && !emp ? organizationId || null : null,
+    priv && !emp ? classId || null : null,
+    priv && !emp ? band || null : null,
+    emp ? 'employees' : 'education',
+    priv && emp ? regionId || null : null,
+    priv && emp ? employeeGroupId || null : null,
   )
 }
 
@@ -52,10 +59,11 @@ export async function listResultsByQuizInRegion(quizId, regionId) {
   const rows = await db.all(
     `SELECT r.id, r.quiz_id, r.quiz_title, r.code, r.players, r.started_at, r.finished_at, r.access
        FROM results r
-       JOIN organizations o ON o.id = r.organization_id
-      WHERE r.quiz_id = ? AND o.region_id = ?
+       LEFT JOIN organizations o ON o.id = r.organization_id
+      WHERE r.quiz_id = ? AND (o.region_id = ? OR r.region_id = ?)
       ORDER BY r.finished_at DESC`,
     quizId,
+    regionId,
     regionId,
   )
   return rows.map(mapResult)

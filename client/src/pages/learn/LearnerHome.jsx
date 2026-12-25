@@ -70,6 +70,16 @@ export default function LearnerHome({ onLogout }) {
 
   const blocks = groupLessons(visibleLessons, lang)
 
+  const isEmployee = me?.role === 'employee'
+  const subtitle = me
+    ? (isEmployee
+        ? [
+            pick(lang, me.regionName || '', me.regionNameKk || ''),
+            me.employeeGroupName ? pick(lang, me.employeeGroupName, me.employeeGroupNameKk || '') : t('Сотрудник'),
+          ].filter(Boolean).join(' · ')
+        : `${me.organizationName} · ${t(me.classLabel || me.className)}`)
+    : ''
+
   return (
     <LearnFrame me={me} onLogout={onLogout}>
       {error && <p className="form-error">{t(error)}</p>}
@@ -78,7 +88,7 @@ export default function LearnerHome({ onLogout }) {
         <section className="stack">
           <PageHeader
             title={me.displayName}
-            subtitle={`${me.organizationName} · ${t(me.classLabel || me.className)}`}
+            subtitle={subtitle}
           />
 
           {live.length > 0 && (
@@ -124,7 +134,7 @@ export default function LearnerHome({ onLogout }) {
 
           {lessons && visibleLessons.length === 0 && (
             <p className="muted">
-              {t(hiddenByLang ? 'В этом языке пока нет уроков.' : byLang.length ? 'Ничего не найдено' : 'Для вашего класса пока нет уроков.')}
+              {t(hiddenByLang ? 'В этом языке пока нет уроков.' : byLang.length ? 'Ничего не найдено' : (isEmployee ? 'Для сотрудников пока нет уроков.' : 'Для вашего класса пока нет уроков.'))}
             </p>
           )}
 

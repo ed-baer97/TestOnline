@@ -7,7 +7,7 @@ import { useMaterialList } from '../../state/admin/materials.js'
 import { pick, useI18n } from '../../state/i18n.jsx'
 import { lessonSubtitle } from './materialHelpers.js'
 
-function LessonRow({ lesson, index, canMoveUp, canMoveDown, prevId, nextId, compatibleSections, onMove, onReorder, onCopy }) {
+function LessonRow({ lesson, index, basePath, canMoveUp, canMoveDown, prevId, nextId, compatibleSections, onMove, onReorder, onCopy }) {
   const { lang, t } = useI18n()
   const subtitle = lessonSubtitle(lesson, lang, t)
   const scopeLabel = lesson.regionId ? pick(lang, lesson.regionName, lesson.regionNameKk) : t('Общий')
@@ -37,16 +37,16 @@ function LessonRow({ lesson, index, canMoveUp, canMoveDown, prevId, nextId, comp
           </>
         )}
         <button className="ghost small" type="button" onClick={() => onCopy(lesson)}>{t('Копировать')}</button>
-        <Link className="primary" to={`/admin/materials/${lesson.id}/play`}>{t('Открыть')}</Link>
-        {editable && <Link className="ghost" to={`/admin/materials/${lesson.id}`}>{t('Изменить')}</Link>}
+        <Link className="primary" to={`${basePath}/${lesson.id}/play`}>{t('Открыть')}</Link>
+        {editable && <Link className="ghost" to={`${basePath}/${lesson.id}`}>{t('Изменить')}</Link>}
       </div>
     </article>
   )
 }
 
-function SectionLessons({ items, sections, band, onMove, onReorder, onCopy }) {
+function SectionLessons({ items, sections, band, isEmployees, basePath, onMove, onReorder, onCopy }) {
   const editableItems = items.filter((item) => item.editable !== false)
-  const bandSections = sections.filter((section) => section.band === band)
+  const bandSections = isEmployees ? sections : sections.filter((section) => section.band === band)
   return items.map((lesson, index) => {
     const editIndex = editableItems.findIndex((item) => item.id === lesson.id)
     const canMoveUp = editIndex > 0
@@ -59,6 +59,7 @@ function SectionLessons({ items, sections, band, onMove, onReorder, onCopy }) {
         key={lesson.id}
         lesson={lesson}
         index={index}
+        basePath={basePath}
         canMoveUp={canMoveUp}
         canMoveDown={canMoveDown}
         prevId={canMoveUp ? editableItems[editIndex - 1].id : ''}
@@ -72,7 +73,8 @@ function SectionLessons({ items, sections, band, onMove, onReorder, onCopy }) {
   })
 }
 
-export function MaterialList({ me = null }) {
+export function MaterialList({ me = null, audience = 'education', basePath = '/admin/materials' }) {
+  const isEmployees = audience === 'employees'
   const { lang, t } = useI18n()
   const [params, setParams] = useSearchParams()
   const {
@@ -86,7 +88,7 @@ export function MaterialList({ me = null }) {
     copyLesson,
     moveLesson,
     reorderLesson,
-  } = useMaterialList()
+  } = useMaterialList(audience)
   const [creating, setCreating] = useState(false)
   const [createBand, setCreateBand] = useState(BANDS[0].id)
   const [editingSectionId, setEditingSectionId] = useState('')
@@ -136,7 +138,7 @@ export function MaterialList({ me = null }) {
 
   function copyTargetsFor(bandId) {
     return sections.filter((section) => {
-      if (section.band !== bandId) return false
+      if (!isEmployees && section.band !== bandId) return false
       if (me?.role === 'regional') return !section.regionId || section.regionId === me.regionId
       return true
     })
@@ -166,11 +168,11 @@ export function MaterialList({ me = null }) {
     setFormError('')
     setNotice('')
     try {
-      await createSection({ name, nameKk, band: createBand })
+      await createSection(isEmployees ? { name, nameKk, audience: 'employees' } : { name, nameKk, band: createBand })
       setName('')
       setNameKk('')
       setCreating(false)
-      if (createBand !== activeBand) selectBand(createBand)
+      if (!isEmployees && createBand !== activeBand) selectBand(createBand)
     } catch (err) {
       setFormError(err.message)
     }
@@ -188,7 +190,7 @@ export function MaterialList({ me = null }) {
         return next
       })
       setEditingSectionId('')
-      if (draft.band && draft.band !== activeBand) selectBand(draft.band)
+      if (!isEmployees && draft.band && draft.band !== activeBand) selectBand(draft.band)
     } catch (err) {
       setFormError(err.message)
     }
@@ -221,10 +223,11 @@ export function MaterialList({ me = null }) {
   const byLang = lessons?.filter((lesson) => lesson.languages?.[lang])
   const needle = query.trim().toLowerCase()
   const hiddenByLang = Boolean(lessons?.length && byLang?.length === 0)
-  const bandSections = sections.filter((section) => section.band === activeBand)
+  const bandSections = isEmployees ? sections : sections.filter((section) => section.band === activeBand)
   const editableSections = bandSections.filter((section) => section.editable !== false)
   const loose = (byLang || []).filter((lesson) => {
-    if (lesson.section || !lesson.groups?.[activeBand]) return false
+    if (lesson.section) return false
+    if (!isEmployees && !lesson.groups?.[activeBand]) return false
     if (!needle) return true
     return `${lesson.title || ''} ${lesson.titleKk || ''}`.toLowerCase().includes(needle)
   })
@@ -241,16 +244,17 @@ export function MaterialList({ me = null }) {
     ? (lessons || []).filter((lesson) => lesson.section?.id === editingSection.id).length
     : 0
   const copyTargets = copyTargetsFor(copyBand)
-  const activeBandLabel = t(BANDS.find((band) => band.id === activeBand)?.label || '')
+  const activeBandLabel = isEmployees ? t('Сотрудники') : t(BANDS.find((band) => band.id === activeBand)?.label || '')
+  const newLessonRootUrl = isEmployees ? `${basePath}/new` : `${basePath}/new?band=${encodeURIComponent(activeBand)}`
 
   return (
     <section className="stack">
       <PageHeader
-        title={t('Материалы')}
+        title={t(isEmployees ? 'Уроки сотрудников' : 'Материалы')}
         actions={(
           <>
             <button className="ghost" type="button" onClick={openCreate}>{t('Новый раздел')}</button>
-            <Link className="primary" to={`/admin/materials/new?band=${encodeURIComponent(activeBand)}`}>{t('+ Новый урок')}</Link>
+            <Link className="primary" to={newLessonRootUrl}>{t('+ Новый урок')}</Link>
           </>
         )}
       />
@@ -260,21 +264,23 @@ export function MaterialList({ me = null }) {
 
       <div className="toolbar-card">
         <div className="toolbar-row">
-          <div className="tone-row" role="group" aria-label={t('Возрастная группа')}>
-            {BANDS.map((band) => {
-              const count = byLang ? byLang.filter((lesson) => lesson.groups?.[band.id]).length : null
-              return (
-                <button
-                  key={band.id}
-                  className={`ghost small ${activeBand === band.id ? 'on' : ''}`}
-                  type="button"
-                  onClick={() => selectBand(band.id)}
-                >
-                  {count == null ? t(band.label) : `${t(band.label)} (${count})`}
-                </button>
-              )
-            })}
-          </div>
+          {!isEmployees && (
+            <div className="tone-row" role="group" aria-label={t('Возрастная группа')}>
+              {BANDS.map((band) => {
+                const count = byLang ? byLang.filter((lesson) => lesson.groups?.[band.id]).length : null
+                return (
+                  <button
+                    key={band.id}
+                    className={`ghost small ${activeBand === band.id ? 'on' : ''}`}
+                    type="button"
+                    onClick={() => selectBand(band.id)}
+                  >
+                    {count == null ? t(band.label) : `${t(band.label)} (${count})`}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <SearchBox value={query} onChange={setQuery} placeholder="Поиск урока" />
         </div>
       </div>
@@ -286,7 +292,7 @@ export function MaterialList({ me = null }) {
         <p className="muted">
           {needle
             ? t('Ничего не найдено')
-            : t('В группе «{band}» пока нет разделов.', { band: activeBandLabel })}
+            : t(isEmployees ? 'Пока нет уроков для сотрудников.' : 'В группе «{band}» пока нет разделов.', { band: activeBandLabel })}
         </p>
       )}
 
@@ -304,7 +310,9 @@ export function MaterialList({ me = null }) {
             const prevSectionId = canMoveUp ? editableSections[editIndex - 1].id : ''
             const nextSectionId = canMoveDown ? editableSections[editIndex + 1].id : ''
             const scopeLabel = section.regionId ? pick(lang, section.regionName, section.regionNameKk) : t('Общий')
-            const newLessonUrl = `/admin/materials/new?section=${encodeURIComponent(section.id)}&band=${encodeURIComponent(activeBand)}`
+            const newLessonUrl = isEmployees
+              ? `${basePath}/new?section=${encodeURIComponent(section.id)}`
+              : `${basePath}/new?section=${encodeURIComponent(section.id)}&band=${encodeURIComponent(activeBand)}`
             return (
               <details key={section.id} open={Boolean(needle) || visibleSections.length === 1 || undefined}>
                 <summary>
@@ -340,6 +348,8 @@ export function MaterialList({ me = null }) {
                       items={inside}
                       sections={sections}
                       band={activeBand}
+                      isEmployees={isEmployees}
+                      basePath={basePath}
                       onMove={moveLesson}
                       onReorder={reorderLesson}
                       onCopy={openCopy}
@@ -362,6 +372,8 @@ export function MaterialList({ me = null }) {
                   items={loose}
                   sections={sections}
                   band={activeBand}
+                  isEmployees={isEmployees}
+                  basePath={basePath}
                   onMove={moveLesson}
                   onReorder={reorderLesson}
                   onCopy={openCopy}
@@ -374,14 +386,16 @@ export function MaterialList({ me = null }) {
 
       <Drawer open={creating} onClose={() => setCreating(false)} title={t('Новый раздел')}>
         <form className="stack" onSubmit={submitSection}>
-          <label>
-            {t('Возрастная группа')}
-            <select value={createBand} onChange={(event) => setCreateBand(event.target.value)}>
-              {BANDS.map((band) => (
-                <option key={band.id} value={band.id}>{t(band.label)}</option>
-              ))}
-            </select>
-          </label>
+          {!isEmployees && (
+            <label>
+              {t('Возрастная группа')}
+              <select value={createBand} onChange={(event) => setCreateBand(event.target.value)}>
+                {BANDS.map((band) => (
+                  <option key={band.id} value={band.id}>{t(band.label)}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             {t('Название, русский')}
             <input value={name} onChange={(event) => setName(event.target.value)} placeholder={t('Солнечная система')} />
@@ -404,20 +418,24 @@ export function MaterialList({ me = null }) {
           const hasAnyLessons = editingSectionTotalLessons > 0
           return (
             <div className="stack">
-              <label>
-                {t('Возрастная группа')}
-                <select
-                  value={draft.band}
-                  disabled={hasAnyLessons}
-                  onChange={(event) => patchDraft(editingSection, { band: event.target.value })}
-                >
-                  {BANDS.map((band) => (
-                    <option key={band.id} value={band.id}>{t(band.label)}</option>
-                  ))}
-                </select>
-              </label>
-              {hasAnyLessons && (
-                <p className="muted">{t('Возрастную группу можно изменить только у пустого раздела.')}</p>
+              {!isEmployees && (
+                <>
+                  <label>
+                    {t('Возрастная группа')}
+                    <select
+                      value={draft.band}
+                      disabled={hasAnyLessons}
+                      onChange={(event) => patchDraft(editingSection, { band: event.target.value })}
+                    >
+                      {BANDS.map((band) => (
+                        <option key={band.id} value={band.id}>{t(band.label)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {hasAnyLessons && (
+                    <p className="muted">{t('Возрастную группу можно изменить только у пустого раздела.')}</p>
+                  )}
+                </>
               )}
               <label>
                 {t('Название, русский')}
@@ -444,18 +462,20 @@ export function MaterialList({ me = null }) {
         {copyingLesson && (
           <form className="stack" onSubmit={submitCopy}>
             <p className="muted">{pick(lang, copyingLesson.title, copyingLesson.titleKk)}</p>
-            <label>
-              {t('Возрастная группа')}
-              <select value={copyBand} onChange={(event) => changeCopyBand(event.target.value)}>
-                {BANDS.map((band) => (
-                  <option key={band.id} value={band.id}>{t(band.label)}</option>
-                ))}
-              </select>
-            </label>
+            {!isEmployees && (
+              <label>
+                {t('Возрастная группа')}
+                <select value={copyBand} onChange={(event) => changeCopyBand(event.target.value)}>
+                  {BANDS.map((band) => (
+                    <option key={band.id} value={band.id}>{t(band.label)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               {t('Раздел')}
               <select value={copySectionId} onChange={(event) => setCopySectionId(event.target.value)} disabled={copyTargets.length === 0}>
-                {copyTargets.length === 0 && <option value="">{t('В этой возрастной группе пока нет разделов.')}</option>}
+                {copyTargets.length === 0 && <option value="">{t(isEmployees ? 'Нет разделов' : 'В этой возрастной группе пока нет разделов.')}</option>}
                 {copyTargets.map((section) => (
                   <option key={section.id} value={section.id}>{sectionOptionLabel(section)}</option>
                 ))}

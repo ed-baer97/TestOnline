@@ -67,6 +67,7 @@ export async function authenticate(login, password) {
 function presentProfile(row) {
   if (!row) return null
   const klass = row.class_id && row.class_name ? row : null
+  const isEmployee = row.role === 'employee'
   return {
     id: row.id,
     login: row.login,
@@ -81,6 +82,12 @@ function presentProfile(row) {
     className: klass?.class_name || null,
     classLabel: classCaption(klass),
     band: klass?.band || null,
+    ...(isEmployee ? {
+      regionNameKk: row.region_name_kk || null,
+      employeeGroupId: row.employee_group_id || null,
+      employeeGroupName: row.employee_group_name || null,
+      employeeGroupNameKk: row.employee_group_name_kk || null,
+    } : {}),
   }
 }
 
@@ -120,7 +127,7 @@ export async function ensureSuperAdmin() {
   return profile(id)
 }
 
-export async function createAccount({ role, login, password, displayName, regionId, organizationId, classId }) {
+export async function createAccount({ role, login, password, displayName, regionId, organizationId, classId, employeeGroupId = null }) {
   const account = normalizeAccount({ login, password })
   const id = crypto.randomUUID()
   const passwordHash = await hashPassword(account.password)
@@ -135,6 +142,7 @@ export async function createAccount({ role, login, password, displayName, region
       regionId: regionId || null,
       organizationId: organizationId || null,
       classId: classId || null,
+      employeeGroupId: employeeGroupId || null,
     })
   } catch (error) {
     if (usersRepo.isLoginTaken(error)) fail('Такой логин уже занят', 409)

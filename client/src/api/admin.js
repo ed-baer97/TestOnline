@@ -90,4 +90,41 @@ export const adminApi = {
   createLearner: (body) => request('/api/admin/learners', { method: 'POST', body: JSON.stringify(body) }),
   updateLearner: (id, body) => request(`/api/admin/learners/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteLearner: (id) => request(`/api/admin/learners/${id}`, { method: 'DELETE' }),
+  employeeGroups: () => request('/api/admin/employee-groups'),
+  createEmployeeGroup: (body) => request('/api/admin/employee-groups', { method: 'POST', body: JSON.stringify(body) }),
+  updateEmployeeGroup: (id, body) => request(`/api/admin/employee-groups/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteEmployeeGroup: (id) => request(`/api/admin/employee-groups/${id}`, { method: 'DELETE' }),
+  employees: (params = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== '' && value != null) query.set(key, String(value))
+    const suffix = query.toString()
+    return request(`/api/admin/employees${suffix ? `?${suffix}` : ''}`)
+  },
+  importEmployees: (file, options = {}) => {
+    if (!/\.xlsx$/i.test(file?.name || '')) return Promise.reject(new Error('Нужен файл Excel .xlsx'))
+    if (file.size > 5 * 1024 * 1024) return Promise.reject(new Error('Файл больше 5 МБ'))
+    const query = new URLSearchParams()
+    if (options.employeeGroupId) query.set('employeeGroupId', options.employeeGroupId)
+    const suffix = query.toString()
+    return request(`/api/admin/employees/import${suffix ? `?${suffix}` : ''}`, {
+      method: 'POST',
+      body: file,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    })
+  },
+  bulkEmployees: (body) => request('/api/admin/employees/bulk', { method: 'POST', body: JSON.stringify(body) }),
+  exportEmployeesExcel: (body) => requestBlob('/api/admin/employees/export', { method: 'POST', body: JSON.stringify(body) }),
+  exportExistingEmployeesExcel: (params = {}) => {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) if (value !== '' && value != null) query.set(key, String(value))
+    const suffix = query.toString()
+    return requestBlob(`/api/admin/employees/export${suffix ? `?${suffix}` : ''}`)
+  },
+  createEmployee: (body) => request('/api/admin/employees', { method: 'POST', body: JSON.stringify(body) }),
+  updateEmployee: (id, body) => request(`/api/admin/employees/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteEmployee: (id) => request(`/api/admin/employees/${id}`, { method: 'DELETE' }),
+  employeeStats: (regionId) => {
+    const query = regionId ? `?regionId=${encodeURIComponent(regionId)}` : ''
+    return request(`/api/admin/employee-stats${query}`)
+  },
 }

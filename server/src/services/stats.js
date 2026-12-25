@@ -3,7 +3,7 @@ import * as resultsRepo from '../repositories/results.js'
 import { invalidateStatsCache } from './admin/platformStats.js'
 import { getQuiz, getQuizForActor, listQuizzes } from './quizzes.js'
 
-export async function saveResult({ userId, quizId, quizTitle, code, players, startedAt, access, organizationId, classId, band }) {
+export async function saveResult({ userId, quizId, quizTitle, code, players, startedAt, access, organizationId, classId, band, audience = 'education', regionId = null, employeeGroupId = null }) {
   await resultsRepo.insertResult({
     id: crypto.randomUUID(),
     userId,
@@ -17,6 +17,9 @@ export async function saveResult({ userId, quizId, quizTitle, code, players, sta
     organizationId,
     classId,
     band,
+    audience,
+    regionId,
+    employeeGroupId,
   })
   invalidateStatsCache()
 }

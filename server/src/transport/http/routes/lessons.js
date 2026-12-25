@@ -33,7 +33,7 @@ const largeLessonJson = express.json({ limit: '16mb' })
 export function registerLessonRoutes(app) {
   const guard = requireUser
   app.get('/api/lessons', guard, route(async (req, res) => {
-    res.json({ lessons: await listLessons(req.user) })
+    res.json({ lessons: await listLessons(req.user, req.query.audience) })
   }))
   const accel = config.mediaAccel
   app.get('/api/lessons/:id/media', guard, route(async (req, res) => {
@@ -154,7 +154,7 @@ export function registerLessonRoutes(app) {
     res.json({ ok: true })
   }))
   app.get('/api/admin/lesson-sections', guard, route(async (req, res) => {
-    res.json({ sections: await listLessonSections(req.user, req.query.band || null) })
+    res.json({ sections: await listLessonSections(req.user, req.query.band || null, req.query.audience) })
   }))
   app.post('/api/admin/lesson-sections', guard, route(async (req, res) => {
     res.status(201).json(await createLessonSection(req.user, req.body || {}))

@@ -108,6 +108,7 @@ export async function listAllLessons() {
   return db.all(
     `SELECT id, title, title_kk, format, region_id, grades_1_4, grades_5_9, grades_10_11, students, questions, questions_kk
        FROM lessons
+      WHERE COALESCE(audience, 'education') = 'education'
       ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
   )
 }
@@ -116,7 +117,8 @@ export async function listLessonsForRegionStats(regionId) {
   return db.all(
     `SELECT id, title, title_kk, format, region_id, grades_1_4, grades_5_9, grades_10_11, students, questions, questions_kk
        FROM lessons
-      WHERE region_id IS NULL OR region_id = ?
+      WHERE COALESCE(audience, 'education') = 'education'
+        AND (region_id IS NULL OR region_id = ?)
       ORDER BY COALESCE(sort_order, 0) ASC, created_at ASC, id ASC`,
     regionId,
   )
@@ -246,7 +248,8 @@ export async function listPlatformQuizzes(regionId = null) {
       `SELECT q.id, q.title, q.questions, q.region_id
          FROM quizzes q
          LEFT JOIN users u ON u.id = q.user_id
-        WHERE (u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?
+        WHERE COALESCE(q.audience, 'education') = 'education'
+          AND ((u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?)
         ORDER BY q.updated_at DESC`,
       regionId,
     )
@@ -255,7 +258,8 @@ export async function listPlatformQuizzes(regionId = null) {
     `SELECT q.id, q.title, q.questions, q.region_id
        FROM quizzes q
        LEFT JOIN users u ON u.id = q.user_id
-      WHERE u.role = 'super' OR q.region_id IS NOT NULL
+      WHERE COALESCE(q.audience, 'education') = 'education'
+        AND (u.role = 'super' OR q.region_id IS NOT NULL)
       ORDER BY q.updated_at DESC`,
   )
 }
@@ -266,8 +270,9 @@ export async function listRegionQuizResults(regionId) {
        FROM results r
        LEFT JOIN organizations o ON o.id = r.organization_id
        LEFT JOIN users u ON u.id = r.user_id
-      WHERE o.region_id = ?
-         OR (r.organization_id IS NULL AND COALESCE(r.access, 'public') <> 'private' AND u.role = 'super')`,
+      WHERE COALESCE(r.audience, 'education') = 'education'
+        AND (o.region_id = ?
+         OR (r.organization_id IS NULL AND COALESCE(r.access, 'public') <> 'private' AND u.role = 'super'))`,
     regionId,
   )
 }

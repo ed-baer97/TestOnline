@@ -38,7 +38,7 @@ export default function Play() {
           <p className="muted">{t('Войдите под своим логином, чтобы подключиться к квизу.')}</p>
           {error && <p className="form-error">{t(error)}</p>}
           {!me?.ok && <Link className="primary" to="/login">{t('Войти')}</Link>}
-          {me?.ok && me.role === 'learner' && <Link className="ghost" to="/learn">{t('На главную')}</Link>}
+          {me?.ok && (me.role === 'learner' || me.role === 'employee') && <Link className="ghost" to="/learn">{t('На главную')}</Link>}
         </section>
       </main>
     )

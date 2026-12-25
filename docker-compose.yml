@@ -21,6 +21,7 @@ services:
       target: app
     image: testonline-app
     restart: unless-stopped
+    stop_grace_period: 15s
     environment:
       SESSION_SECRET: ${SESSION_SECRET:?Задайте SESSION_SECRET в .env}
       POSTGRES_URL: postgresql://testonline:${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}@postgres:5432/testonline

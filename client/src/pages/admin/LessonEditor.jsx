@@ -6,7 +6,8 @@ import { blankFrame, blankQuestion, useLessonEditor } from '../../state/admin/ma
 import { pick, useI18n } from '../../state/i18n.jsx'
 import { LessonQuestionPane, LessonSlidePane, LessonVideoPane } from './lessonEditorParts.jsx'
 
-export function LessonEditor({ me = null }) {
+export function LessonEditor({ me = null, audience = 'education', basePath = '/admin/materials' }) {
+  const isEmployees = audience === 'employees'
   const { lang, t } = useI18n()
   const { id } = useParams()
   const navigate = useNavigate()
@@ -16,7 +17,7 @@ export function LessonEditor({ me = null }) {
     isNew, title, setTitle, titleKk, setTitleKk, contentLang, setContentLang, format, setFormat, sections, sectionId, setSectionId,
     band, setBand, slides, setSlides, videoName, videoUrl, saving, uploadProgress, uploadingLang, statuses, hasContent,
     questions, setQuestions, error, notice, ready, editable, lessonRegionId, patchSlide, moveSlide, upload, importQuestionsExcel, pickVideo, removeVideo, clearVersion, save, remove,
-  } = useLessonEditor(id, navigate, params.get('section') || '', params.get('band') || '', defaultRegionId)
+  } = useLessonEditor(id, navigate, params.get('section') || '', params.get('band') || '', defaultRegionId, { audience, basePath })
   const [activePane, setActivePane] = useState('settings')
   const [slideIndex, setSlideIndex] = useState(0)
   const [questionIndex, setQuestionIndex] = useState(0)
@@ -25,7 +26,7 @@ export function LessonEditor({ me = null }) {
     if (window.confirm(t('Удалить урок «{name}»?', { name: pick(lang, title, titleKk) }))) remove()
   }
 
-  const backPath = band ? `/admin/materials?band=${encodeURIComponent(band)}` : '/admin/materials'
+  const backPath = !isEmployees && band ? `${basePath}?band=${encodeURIComponent(band)}` : basePath
 
   if (!ready && !error) return <p className="muted">{t('Загрузка…')}</p>
   if (!isNew && ready && !editable) {
@@ -34,14 +35,14 @@ export function LessonEditor({ me = null }) {
         <PageHeader backTo={backPath} backLabel="К материалам" title={pick(lang, title, titleKk) || t('Урок')} />
         <p className="form-error">{t('Общий урок платформы можно только просматривать.')}</p>
         <div className="row-actions">
-          <Link className="primary" to={`/admin/materials/${id}/play`}>{t('Открыть')}</Link>
+          <Link className="primary" to={`${basePath}/${id}/play`}>{t('Открыть')}</Link>
         </div>
       </section>
     )
   }
 
   const compatibleSections = sections.filter(
-    (section) => section.band === band && (!section.regionId || (lessonRegionId && section.regionId === lessonRegionId)),
+    (section) => (isEmployees || section.band === band) && (!section.regionId || (lessonRegionId && section.regionId === lessonRegionId)),
   )
 
   const effectivePane = format === 'video' && activePane === 'slide'
@@ -140,7 +141,7 @@ export function LessonEditor({ me = null }) {
           {notice && <span className="saved">{t(notice)}</span>}
         </div>
         <div className="row-actions">
-          {!isNew && <Link className="ghost" to={`/admin/materials/${id}/play`}>{t('Предпросмотр')}</Link>}
+          {!isNew && <Link className="ghost" to={`${basePath}/${id}/play`}>{t('Предпросмотр')}</Link>}
           {!isNew && <button className="ghost" type="button" onClick={confirmRemove}>{t('Удалить')}</button>}
           <button className="primary" type="submit" disabled={saving}>{t(saving ? 'Сохранение…' : 'Сохранить урок')}</button>
         </div>
@@ -262,28 +263,30 @@ export function LessonEditor({ me = null }) {
                 </label>
               </div>
               <div className="scope-grid">
-                <label>
-                  {t('Возрастная группа')}
-                  <select value={band} disabled={!isNew} onChange={(event) => setBand(event.target.value)}>
-                    {BANDS.map((item) => (
-                      <option key={item.id} value={item.id}>{t(item.label)}</option>
-                    ))}
-                  </select>
-                </label>
+                {!isEmployees && (
+                  <label>
+                    {t('Возрастная группа')}
+                    <select value={band} disabled={!isNew} onChange={(event) => setBand(event.target.value)}>
+                      {BANDS.map((item) => (
+                        <option key={item.id} value={item.id}>{t(item.label)}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <label>
                   {t('Раздел')}
-                  <select value={sectionId} onChange={(event) => setSectionId(event.target.value)} disabled={compatibleSections.length === 0}>
-                    <option value="">{t('Выберите раздел')}</option>
+                  <select value={sectionId} onChange={(event) => setSectionId(event.target.value)} disabled={!isEmployees && compatibleSections.length === 0}>
+                    <option value="">{t(isEmployees ? 'Без раздела' : 'Выберите раздел')}</option>
                     {compatibleSections.map((section) => (
                       <option key={section.id} value={section.id}>{pick(lang, section.name, section.nameKk)}</option>
                     ))}
                   </select>
                 </label>
               </div>
-              {compatibleSections.length === 0 && (
+              {!isEmployees && compatibleSections.length === 0 && (
                 <p className="muted">{t('Для этой возрастной группы ещё нет разделов. Создайте раздел на странице «Материалы».')}</p>
               )}
-              {!isNew && (
+              {!isNew && !isEmployees && (
                 <p className="muted">{t('Чтобы перенести материал в другую возрастную группу, скопируйте урок в списке материалов.')}</p>
               )}
               <div className="stack">

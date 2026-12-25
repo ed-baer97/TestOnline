@@ -4,6 +4,7 @@ import { readPassword } from '../../domain/accounts.js'
 import { fail } from '../../domain/errors.js'
 import { cleanLabel, optionalLabel, sameText } from '../../domain/text.js'
 import * as districtsRepo from '../../repositories/districts.js'
+import * as employeeGroupsRepo from '../../repositories/employeeGroups.js'
 import * as lessonSectionsRepo from '../../repositories/lessonSections.js'
 import * as lessonsRepo from '../../repositories/lessons.js'
 import * as organizationsRepo from '../../repositories/organizations.js'
@@ -73,12 +74,17 @@ export async function deleteRegion(actor, id) {
   const admins = await usersRepo.countRegionalAdminsInRegion(id)
   const hosts = await usersRepo.countHostsInRegion(id)
   if (organizations || admins || hosts) fail('Сначала удалите организации, администраторов и ведущих этого региона')
-  const [districts, lessons, sections, quizzes] = await Promise.all([
+  const [districts, lessons, sections, quizzes, employees, employeeGroups] = await Promise.all([
     districtsRepo.countDistricts(id),
     lessonsRepo.countLessonsInRegion(id),
     lessonSectionsRepo.countSectionsInRegion(id),
     quizzesRepo.countQuizzesInRegion(id),
+    usersRepo.countEmployeesInRegion(id),
+    employeeGroupsRepo.countGroupsInRegion(id),
   ])
+  if (employees || employeeGroups) {
+    fail('Сначала удалите сотрудников и отделы этого региона')
+  }
   if (districts || lessons || sections || quizzes) {
     fail('Сначала удалите районы, уроки, разделы и квизы этого региона')
   }

@@ -2,6 +2,8 @@ import express from 'express'
 import {
   createClass,
   createDistrict,
+  createEmployee,
+  createEmployeeGroup,
   createHostAccount,
   createLearner,
   createOrgAdmin,
@@ -12,6 +14,8 @@ import {
   dashboard,
   deleteClass,
   deleteDistrict,
+  deleteEmployee,
+  deleteEmployeeGroup,
   deleteHostAccount,
   deleteLearner,
   deleteOrgAdmin,
@@ -19,8 +23,14 @@ import {
   deleteRegion,
   deleteRegionalAdmin,
   deleteTrack,
+  employeeStats,
+  employeesTemplate,
+  exportEmployeesWorkbook,
+  exportExistingEmployees,
   exportExistingLearners,
   exportLearnersWorkbook,
+  importEmployees,
+  importEmployeesList,
   importLearners,
   importLearnersList,
   importSchools,
@@ -28,6 +38,8 @@ import {
   learnersTemplate,
   lessonOrgPeople,
   listDistricts,
+  listEmployeeGroups,
+  listEmployees,
   listHosts,
   listLaunchQuizzes,
   listLearners,
@@ -41,6 +53,8 @@ import {
   seedRegionCatalog,
   structure,
   updateClass,
+  updateEmployee,
+  updateEmployeeGroup,
   updateHostAccount,
   updateLearner,
   updateOrgAdmin,
@@ -236,5 +250,68 @@ export function registerAdminRoutes(app) {
   app.delete('/api/admin/learners/:id', guard, route(async (req, res) => {
     await deleteLearner(req.user, req.params.id)
     res.json({ ok: true })
+  }))
+  app.get('/api/admin/employee-groups', guard, route(async (req, res) => {
+    res.json({ groups: await listEmployeeGroups(req.user) })
+  }))
+  app.post('/api/admin/employee-groups', guard, route(async (req, res) => {
+    res.status(201).json(await createEmployeeGroup(req.user, req.body || {}))
+  }))
+  app.patch('/api/admin/employee-groups/:id', guard, route(async (req, res) => {
+    res.json(await updateEmployeeGroup(req.user, req.params.id, req.body || {}))
+  }))
+  app.delete('/api/admin/employee-groups/:id', guard, route(async (req, res) => {
+    await deleteEmployeeGroup(req.user, req.params.id)
+    res.json({ ok: true })
+  }))
+  app.get('/api/admin/employees', guard, route(async (req, res) => {
+    res.json(await listEmployees(req.user, req.query))
+  }))
+  app.get('/api/admin/employees/template', guard, route(async (req, res) => {
+    if (req.user.role !== 'regional') {
+      res.status(403).json({ error: 'Недостаточно прав' })
+      return
+    }
+    const mode = req.query.mode === 'fio' ? 'fio' : 'full'
+    const lang = req.query.lang === 'kk' ? 'kk' : 'ru'
+    const buffer = await employeesTemplate(mode, lang)
+    const filename = mode === 'fio' ? 'sotrudniki-fio-shablon.xlsx' : 'sotrudniki-shablon.xlsx'
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.send(Buffer.from(buffer))
+  }))
+  app.post('/api/admin/employees/import', guard, express.raw({ type: () => true, limit: '5mb' }), route(async (req, res) => {
+    res.json(await importEmployees(req.user, req.body, {
+      employeeGroupId: typeof req.query.employeeGroupId === 'string' ? req.query.employeeGroupId : null,
+    }))
+  }))
+  app.post('/api/admin/employees/bulk', guard, express.json({ limit: '2mb' }), route(async (req, res) => {
+    res.json(await importEmployeesList(req.user, req.body || {}))
+  }))
+  app.get('/api/admin/employees/export', guard, route(async (req, res) => {
+    const buffer = await exportExistingEmployees(req.user, req.query)
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', 'attachment; filename="spisok-sotrudnikov.xlsx"')
+    res.send(Buffer.from(buffer))
+  }))
+  app.post('/api/admin/employees/export', guard, express.json({ limit: '5mb' }), route(async (req, res) => {
+    const buffer = await exportEmployeesWorkbook(req.user, req.body || {})
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    res.setHeader('Content-Disposition', 'attachment; filename="paroli-sotrudnikov.xlsx"')
+    res.send(Buffer.from(buffer))
+  }))
+  app.post('/api/admin/employees', guard, route(async (req, res) => {
+    res.status(201).json(await createEmployee(req.user, req.body || {}))
+  }))
+  app.patch('/api/admin/employees/:id', guard, route(async (req, res) => {
+    res.json(await updateEmployee(req.user, req.params.id, req.body || {}))
+  }))
+  app.delete('/api/admin/employees/:id', guard, route(async (req, res) => {
+    await deleteEmployee(req.user, req.params.id)
+    res.json({ ok: true })
+  }))
+  app.get('/api/admin/employee-stats', guard, route(async (req, res) => {
+    const requested = typeof req.query.regionId === 'string' ? req.query.regionId : null
+    res.json(await employeeStats(req.user, requested || null))
   }))
 }

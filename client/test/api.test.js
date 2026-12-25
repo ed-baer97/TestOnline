@@ -91,7 +91,21 @@ const cases = [
   [() => api.createLearner({ login: 'c' }), send('/api/admin/learners', 'POST', { login: 'c' })],
   [() => api.updateLearner('l1', { login: 'c' }), send('/api/admin/learners/l1', 'PATCH', { login: 'c' })],
   [() => api.deleteLearner('l1'), send('/api/admin/learners/l1', 'DELETE')],
+  [() => api.employeeGroups(), get('/api/admin/employee-groups')],
+  [() => api.createEmployeeGroup({ name: 'Отдел' }), send('/api/admin/employee-groups', 'POST', { name: 'Отдел' })],
+  [() => api.updateEmployeeGroup('g1', { name: 'Отдел 2' }), send('/api/admin/employee-groups/g1', 'PATCH', { name: 'Отдел 2' })],
+  [() => api.deleteEmployeeGroup('g1'), send('/api/admin/employee-groups/g1', 'DELETE')],
+  [() => api.employees(), get('/api/admin/employees')],
+  [() => api.employees({ groupId: 'g1', search: 'Айгуль', offset: 0, limit: 100 }), get('/api/admin/employees?groupId=g1&search=%D0%90%D0%B9%D0%B3%D1%83%D0%BB%D1%8C&offset=0&limit=100')],
+  [() => api.importEmployees(xlsx), upload('/api/admin/employees/import', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
+  [() => api.importEmployees(xlsx, { employeeGroupId: 'g1' }), upload('/api/admin/employees/import?employeeGroupId=g1', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
+  [() => api.bulkEmployees({ employeeGroupId: 'g1', text: 'Иванов Иван' }), send('/api/admin/employees/bulk', 'POST', { employeeGroupId: 'g1', text: 'Иванов Иван' })],
+  [() => api.createEmployee({ displayName: 'С' }), send('/api/admin/employees', 'POST', { displayName: 'С' })],
+  [() => api.updateEmployee('e1', { displayName: 'С' }), send('/api/admin/employees/e1', 'PATCH', { displayName: 'С' })],
+  [() => api.deleteEmployee('e1'), send('/api/admin/employees/e1', 'DELETE')],
+  [() => api.employeeStats('r1'), get('/api/admin/employee-stats?regionId=r1')],
   [() => api.lessons(), get('/api/lessons')],
+  [() => api.lessons('employees'), get('/api/lessons?audience=employees')],
   [() => api.lesson('s1'), get('/api/lessons/s1')],
   [() => api.lesson('s1', 'kk'), get('/api/lessons/s1?lang=kk')],
   [() => api.checkLesson('s1', [{ questionId: 'q', optionIndex: 1 }]), send('/api/lessons/s1/check', 'POST', { answers: [{ questionId: 'q', optionIndex: 1 }] })],
@@ -109,6 +123,7 @@ const cases = [
   [() => api.importLessonQuestions(xlsx), upload('/api/admin/lessons/questions/import', 'POST', xlsx, { 'Content-Type': 'application/octet-stream' })],
   [() => api.deleteLesson('s1'), send('/api/admin/lessons/s1', 'DELETE')],
   [() => api.lessonSections(), get('/api/admin/lesson-sections')],
+  [() => api.lessonSections('employees'), get('/api/admin/lesson-sections?audience=employees')],
   [() => api.createLessonSection({ name: 'Б' }), send('/api/admin/lesson-sections', 'POST', { name: 'Б' })],
   [() => api.updateLessonSection('s1', { name: 'Б' }), send('/api/admin/lesson-sections/s1', 'PATCH', { name: 'Б' })],
   [() => api.reorderLessonSection('s1', { direction: -1 }), send('/api/admin/lesson-sections/s1/order', 'PATCH', { direction: -1 })],
@@ -116,6 +131,7 @@ const cases = [
   [() => api.assignLessonSection('s1', 'sec'), send('/api/admin/lessons/s1/section', 'PATCH', { sectionId: 'sec' })],
   [() => api.reorderLesson('s1', { direction: -1 }), send('/api/admin/lessons/s1/order', 'PATCH', { direction: -1 })],
   [() => api.quizzes(), get('/api/quizzes')],
+  [() => api.quizzes('employees'), get('/api/quizzes?audience=employees')],
   [() => api.quiz('q1'), get('/api/quizzes/q1')],
   [() => api.createQuiz({ title: 'К' }), send('/api/quizzes', 'POST', { title: 'К' })],
   [() => api.updateQuiz('q1', { title: 'К' }), send('/api/quizzes/q1', 'PUT', { title: 'К' })],
@@ -137,7 +153,7 @@ const cases = [
 ]
 
 test('каждый метод api отправляет тот же запрос', async () => {
-  assert.equal(cases.length, Object.keys(api).length + 5)
+  assert.equal(cases.length, Object.keys(api).length + 8)
   for (const [run, expected] of cases) {
     calls.length = 0
     assert.deepEqual(await run(), { ok: true })
@@ -170,6 +186,18 @@ test('exportLearnersExcel, exportExistingLearnersExcel и exportTableExcel во�
   assert.equal(calls.length, 1)
   assert.deepEqual(calls[0], get('/api/admin/organizations/template?lang=kk'))
   assert.ok(templateBlob instanceof Blob)
+
+  calls.length = 0
+  const empBlob = await api.exportEmployeesExcel({ employees: [{ login: 'e', password: 'p' }], lang: 'ru' })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], send('/api/admin/employees/export', 'POST', { employees: [{ login: 'e', password: 'p' }], lang: 'ru' }))
+  assert.ok(empBlob instanceof Blob)
+
+  calls.length = 0
+  const empListBlob = await api.exportExistingEmployeesExcel({ groupId: 'g1', lang: 'kk' })
+  assert.equal(calls.length, 1)
+  assert.deepEqual(calls[0], get('/api/admin/employees/export?groupId=g1&lang=kk'))
+  assert.ok(empListBlob instanceof Blob)
 })
 
 test('safeCsvCell защищает от формул и экранирует кавычки', () => {
@@ -194,6 +222,8 @@ test('файлы проверяются до отправки', async () => {
     [() => api.importQuestions({ name: 'a.xlsx', size: 2 * 1024 * 1024 + 1 }), 'Файл больше 2 МБ'],
     [() => api.importLessonQuestions({ name: 'a.xls', size: 1 }), 'Нужен файл Excel .xlsx'],
     [() => api.importLessonQuestions({ name: 'a.xlsx', size: 2 * 1024 * 1024 + 1 }), 'Файл больше 2 МБ'],
+    [() => api.importEmployees({ name: 'a.csv', size: 1 }), 'Нужен файл Excel .xlsx'],
+    [() => api.importEmployees({ name: 'a.xlsx', size: 5 * 1024 * 1024 + 1 }), 'Файл больше 5 МБ'],
   ]
   for (const [run, message] of rejects) await assert.rejects(run, { message })
   assert.equal(calls.length, 0)

@@ -1,7 +1,7 @@
 import { request, uploadWithProgress } from './http.js'
 
 export const lessonsApi = {
-  lessons: () => request('/api/lessons'),
+  lessons: (audience) => request(audience === 'employees' ? '/api/lessons?audience=employees' : '/api/lessons'),
   lesson: (id, lang) => request(`/api/lessons/${id}${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`),
   checkLesson: (id, answers, lang) => request(`/api/lessons/${id}/check`, { method: 'POST', body: JSON.stringify(lang ? { answers, lang } : { answers }) }),
   createLesson: (body) => request('/api/admin/lessons', { method: 'POST', body: JSON.stringify(body) }),
@@ -43,7 +43,7 @@ export const lessonsApi = {
     })
   },
   deleteLesson: (id) => request(`/api/admin/lessons/${id}`, { method: 'DELETE' }),
-  lessonSections: () => request('/api/admin/lesson-sections'),
+  lessonSections: (audience) => request(audience === 'employees' ? '/api/admin/lesson-sections?audience=employees' : '/api/admin/lesson-sections'),
   createLessonSection: (body) => request('/api/admin/lesson-sections', { method: 'POST', body: JSON.stringify(body) }),
   updateLessonSection: (id, body) => request(`/api/admin/lesson-sections/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   reorderLessonSection: (id, body) => request(`/api/admin/lesson-sections/${id}/order`, { method: 'PATCH', body: JSON.stringify(body) }),

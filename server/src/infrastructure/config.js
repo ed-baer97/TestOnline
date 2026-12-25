@@ -49,5 +49,8 @@ export const config = {
   get superPassword() {
     return process.env.SUPER_PASSWORD || 'super12345'
   },
+  get appVersion() {
+    return process.env.APP_VERSION || ''
+  },
   clientDist: path.join(SERVER_DIR, '..', 'client', 'dist'),
 }

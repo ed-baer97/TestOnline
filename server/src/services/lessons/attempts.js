@@ -25,7 +25,7 @@ export function presentAttempt(row, questions) {
 }
 
 export async function checkLesson(actor, id, answers, lang = 'ru') {
-  assertRole(actor, 'super', 'regional', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner', 'employee')
   const row = await mustLesson(id)
   if (!(await canSee(actor, row))) fail('Урок не найден', 404)
   const chosen = readLang(lang)
@@ -33,7 +33,7 @@ export async function checkLesson(actor, id, answers, lang = 'ru') {
   const questions = parseLessonList(chosen === 'kk' ? row.questions_kk : row.questions)
   const given = readAnswers(answers)
   const graded = gradeAnswers(questions, given)
-  if (actor.role !== 'learner') return { ...graded, repeated: false, attempts: null }
+  if (actor.role !== 'learner' && actor.role !== 'employee') return { ...graded, repeated: false, attempts: null }
 
   const max = attemptLimit()
   const before = await attemptsOf(id, actor.id)

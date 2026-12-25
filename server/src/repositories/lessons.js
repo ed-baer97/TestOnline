@@ -48,7 +48,7 @@ export async function fillSeedLessonKazakh(id, { titleKk, slidesKk, questionsKk 
 }
 
 const LESSON_SUMMARY_SELECT = `
-  l.id, l.title, l.title_kk, l.seed_key, l.region_id,
+  l.id, l.title, l.title_kk, l.seed_key, l.region_id, l.audience,
   r.name AS region_name, r.name_kk AS region_name_kk,
   l.grades_1_4, l.grades_5_9, l.grades_10_11, l.students,
   l.format, l.video_mime, l.video_name, l.video_mime_kk, l.video_name_kk, l.sort_order, l.created_at, l.updated_at,
@@ -58,21 +58,35 @@ const LESSON_SUMMARY_SELECT = `
   CASE WHEN l.questions_kk LIKE '[%' THEN jsonb_array_length(l.questions_kk::jsonb) ELSE 0 END AS question_count_kk
 `
 
-export async function listAllLessons() {
+export async function listAllLessons(audience = 'education') {
   return db.all(
     `SELECT ${LESSON_SUMMARY_SELECT}
        FROM lessons l
        LEFT JOIN regions r ON r.id = l.region_id
+      WHERE COALESCE(l.audience, 'education') = ?
       ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+    audience,
   )
 }
 
-export async function listLessonsForRegion(regionId) {
+export async function listLessonsForRegion(regionId, audience = 'education') {
   return db.all(
     `SELECT ${LESSON_SUMMARY_SELECT}
        FROM lessons l
        LEFT JOIN regions r ON r.id = l.region_id
-      WHERE l.region_id IS NULL OR l.region_id = ?
+      WHERE COALESCE(l.audience, 'education') = ? AND (l.region_id IS NULL OR l.region_id = ?)
+      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+    audience,
+    regionId,
+  )
+}
+
+export async function listEmployeeLessons(regionId) {
+  return db.all(
+    `SELECT ${LESSON_SUMMARY_SELECT}
+       FROM lessons l
+       LEFT JOIN regions r ON r.id = l.region_id
+      WHERE COALESCE(l.audience, 'education') = 'employees' AND (l.region_id IS NULL OR l.region_id = ?)
       ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
     regionId,
   )
@@ -86,7 +100,7 @@ export async function listLessonsForBand(band, regionId = null) {
       `SELECT ${LESSON_SUMMARY_SELECT}
          FROM lessons l
          LEFT JOIN regions r ON r.id = l.region_id
-        WHERE l.${band} = 1 AND (l.region_id IS NULL OR l.region_id = ?)
+        WHERE COALESCE(l.audience, 'education') = 'education' AND l.${band} = 1 AND (l.region_id IS NULL OR l.region_id = ?)
         ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
       regionId,
     )
@@ -95,7 +109,7 @@ export async function listLessonsForBand(band, regionId = null) {
     `SELECT ${LESSON_SUMMARY_SELECT}
        FROM lessons l
        LEFT JOIN regions r ON r.id = l.region_id
-      WHERE l.${band} = 1 AND l.region_id IS NULL
+      WHERE COALESCE(l.audience, 'education') = 'education' AND l.${band} = 1 AND l.region_id IS NULL
       ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
   )
 }
@@ -109,7 +123,7 @@ export async function listLessonsForBands(bands, regionId = null) {
       `SELECT ${LESSON_SUMMARY_SELECT}
          FROM lessons l
          LEFT JOIN regions r ON r.id = l.region_id
-        WHERE ${bandWhere} AND (l.region_id IS NULL OR l.region_id = ?)
+        WHERE COALESCE(l.audience, 'education') = 'education' AND ${bandWhere} AND (l.region_id IS NULL OR l.region_id = ?)
         ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
       regionId,
     )
@@ -118,7 +132,7 @@ export async function listLessonsForBands(bands, regionId = null) {
     `SELECT ${LESSON_SUMMARY_SELECT}
        FROM lessons l
        LEFT JOIN regions r ON r.id = l.region_id
-      WHERE ${bandWhere} AND l.region_id IS NULL
+      WHERE COALESCE(l.audience, 'education') = 'education' AND ${bandWhere} AND l.region_id IS NULL
       ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
   )
 }
@@ -132,7 +146,7 @@ export async function setLessonSortOrder(id, sortOrder) {
   await db.run('UPDATE lessons SET sort_order = ? WHERE id = ?', sortOrder, id)
 }
 
-export async function listLessonsInBucket(sectionId = null, regionId = null) {
+export async function listLessonsInBucket(sectionId = null, regionId = null, audience = 'education') {
   const regionClause = regionId ? ' AND l.region_id = ?' : ''
   const regionParams = regionId ? [regionId] : []
   if (sectionId) {
@@ -140,9 +154,10 @@ export async function listLessonsInBucket(sectionId = null, regionId = null) {
       `SELECT l.id
        FROM lessons l
        JOIN lesson_section_lessons link ON link.lesson_id = l.id
-       WHERE link.section_id = ?${regionClause}
+       WHERE link.section_id = ? AND COALESCE(l.audience, 'education') = ?${regionClause}
        ORDER BY COALESCE(l.sort_order, link.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
       sectionId,
+      audience,
       ...regionParams,
     )
   }
@@ -150,8 +165,9 @@ export async function listLessonsInBucket(sectionId = null, regionId = null) {
     `SELECT l.id
      FROM lessons l
      LEFT JOIN lesson_section_lessons link ON link.lesson_id = l.id
-     WHERE link.section_id IS NULL${regionClause}
+     WHERE link.section_id IS NULL AND COALESCE(l.audience, 'education') = ?${regionClause}
      ORDER BY COALESCE(l.sort_order, 0) ASC, l.created_at ASC, l.id ASC`,
+    audience,
     ...regionParams,
   )
 }
@@ -186,7 +202,8 @@ export async function listMultiGroupLessonIds() {
   return db.all(
     `SELECT id, grades_1_4, grades_5_9, grades_10_11, students
      FROM lessons
-     WHERE (CASE WHEN grades_1_4 <> 0 THEN 1 ELSE 0 END
+     WHERE COALESCE(audience, 'education') = 'education'
+       AND (CASE WHEN grades_1_4 <> 0 THEN 1 ELSE 0 END
            + CASE WHEN grades_5_9 <> 0 THEN 1 ELSE 0 END
            + CASE WHEN grades_10_11 <> 0 THEN 1 ELSE 0 END
            + CASE WHEN students <> 0 THEN 1 ELSE 0 END) > 1`,
@@ -209,16 +226,17 @@ export async function lessonExists(id) {
   return db.get('SELECT id FROM lessons WHERE id = ?', id)
 }
 
-export async function insertLesson({ id, title, titleKk = '', seedKey, regionId = null, groups, format, slides, questions, slidesKk = [], questionsKk = [], sortOrder = 0, createdAt, updatedAt }) {
+export async function insertLesson({ id, title, titleKk = '', seedKey, regionId = null, audience = 'education', groups, format, slides, questions, slidesKk = [], questionsKk = [], sortOrder = 0, createdAt, updatedAt }) {
   await db.run(
     `INSERT INTO lessons (
-      id, title, title_kk, seed_key, region_id, grades_1_4, grades_5_9, grades_10_11, students, format, slides, questions, slides_kk, questions_kk, sort_order, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, title, title_kk, seed_key, region_id, audience, grades_1_4, grades_5_9, grades_10_11, students, format, slides, questions, slides_kk, questions_kk, sort_order, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     title,
     titleKk,
     seedKey,
     regionId || null,
+    audience === 'employees' ? 'employees' : 'education',
     ...groupNumbers(groups),
     format,
     JSON.stringify(slides),

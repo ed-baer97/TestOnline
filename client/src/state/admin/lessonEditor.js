@@ -17,7 +17,10 @@ function pickBand(value) {
 }
 
 // Редактор урока. После первого сохранения урок обновляется по savedId, а новый адрес подменяет /new.
-export function useLessonEditor(id, navigate, initialSectionId = '', initialBand = '', defaultRegionId = null) {
+export function useLessonEditor(id, navigate, initialSectionId = '', initialBand = '', defaultRegionId = null, options = {}) {
+  const audience = options?.audience === 'employees' ? 'employees' : 'education'
+  const isEmployees = audience === 'employees'
+  const basePath = options?.basePath || '/admin/materials'
   const location = useLocation()
   const isNew = !id
   const [title, setTitle] = useState('')
@@ -73,10 +76,10 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     setError('')
     setNotice(location.state?.notice || '')
     revokeBlobs()
-    api.lessonSections().then((data) => {
+    api.lessonSections(isEmployees ? 'employees' : undefined).then((data) => {
       if (!alive) return
       setSections(data.sections)
-      if (isNew && initialSectionId) {
+      if (isNew && initialSectionId && !isEmployees) {
         const matched = data.sections.find((item) => item.id === initialSectionId)
         if (matched?.band) setBandState(matched.band)
       }
@@ -130,7 +133,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     // Сообщение после сохранения читается один раз. Сброс history state не должен
     // заново грузить урок и стирать его.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, isNew, initialSectionId, initialBand, defaultRegionId, revokeBlobs])
+  }, [id, isNew, initialSectionId, initialBand, defaultRegionId, isEmployees, revokeBlobs])
 
   useEffect(() => {
     if (!location.state?.notice) return
@@ -286,16 +289,18 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       setError('Заполните хотя бы одно название (на русском или казахском)')
       return
     }
-    if (!band) {
-      setError('Выберите возрастную группу')
-      return
-    }
-    if (!sectionId) {
-      setError('Сначала выберите раздел')
-      return
+    if (!isEmployees) {
+      if (!band) {
+        setError('Выберите возрастную группу')
+        return
+      }
+      if (!sectionId) {
+        setError('Сначала выберите раздел')
+        return
+      }
     }
     const chosenSection = sections.find((item) => item.id === sectionId)
-    if (chosenSection?.band && chosenSection.band !== band) {
+    if (!isEmployees && chosenSection?.band && chosenSection.band !== band) {
       setError('Раздел относится к другой возрастной группе')
       return
     }
@@ -316,8 +321,8 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       title,
       titleKk,
       format,
-      sectionId,
-      groups: { ...EMPTY_GROUPS, [targetBand]: true },
+      sectionId: sectionId || '',
+      ...(isEmployees ? { audience: 'employees' } : { groups: { ...EMPTY_GROUPS, [targetBand]: true } }),
       questions: statuses.ru === 'ready' ? packs.ru.questions : [],
       questionsKk: statuses.kk === 'ready' ? packs.kk.questions : [],
     }
@@ -355,7 +360,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
       setBandState(savedBand)
       dropStatsCache()
       const message = 'Урок сохранён'
-      if (isNew) navigate(`/admin/materials/${lesson.id}`, { replace: true, state: { notice: message } })
+      if (isNew) navigate(`${basePath}/${lesson.id}`, { replace: true, state: { notice: message } })
       else setNotice(message)
     } catch (err) {
       setError(err.message)
@@ -370,7 +375,7 @@ export function useLessonEditor(id, navigate, initialSectionId = '', initialBand
     try {
       await api.deleteLesson(id)
       dropStatsCache()
-      navigate(`/admin/materials?band=${encodeURIComponent(band)}`)
+      navigate(isEmployees ? basePath : `${basePath}?band=${encodeURIComponent(band)}`)
     } catch (err) {
       setError(err.message)
     }

@@ -227,6 +227,29 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS lesson_sections_band_region ON lesson_sections (band, region_id, sort_order)',
   'ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS region_id TEXT',
   'CREATE INDEX IF NOT EXISTS quizzes_region ON quizzes (region_id)',
+  `CREATE TABLE IF NOT EXISTS employee_groups (
+      id TEXT PRIMARY KEY,
+      region_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      name_kk TEXT,
+      created_at TEXT NOT NULL
+    )`,
+  'CREATE INDEX IF NOT EXISTS employee_groups_region ON employee_groups (region_id)',
+  'ALTER TABLE users ADD COLUMN IF NOT EXISTS employee_group_id TEXT',
+  "CREATE INDEX IF NOT EXISTS users_region_employee_group ON users (region_id, employee_group_id) WHERE role = 'employee'",
+  "ALTER TABLE lessons ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'education'",
+  'CREATE INDEX IF NOT EXISTS lessons_audience_region ON lessons (audience, region_id)',
+  "ALTER TABLE lesson_sections ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'education'",
+  'CREATE INDEX IF NOT EXISTS lesson_sections_audience_region ON lesson_sections (audience, region_id, sort_order)',
+  "ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'education'",
+  'CREATE INDEX IF NOT EXISTS quizzes_audience_region ON quizzes (audience, region_id)',
+  'ALTER TABLE live_rooms ADD COLUMN IF NOT EXISTS region_id TEXT',
+  'ALTER TABLE live_rooms ADD COLUMN IF NOT EXISTS employee_group_id TEXT',
+  'CREATE INDEX IF NOT EXISTS live_rooms_region_active ON live_rooms (region_id) WHERE region_id IS NOT NULL',
+  "ALTER TABLE results ADD COLUMN IF NOT EXISTS audience TEXT NOT NULL DEFAULT 'education'",
+  'ALTER TABLE results ADD COLUMN IF NOT EXISTS region_id TEXT',
+  'ALTER TABLE results ADD COLUMN IF NOT EXISTS employee_group_id TEXT',
+  'CREATE INDEX IF NOT EXISTS results_region_audience ON results (region_id, audience) WHERE region_id IS NOT NULL',
 ]
 
 const SCHEMA_LOCK_KEY = 748291045

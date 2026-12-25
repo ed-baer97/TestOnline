@@ -37,8 +37,8 @@ function AppRoutes() {
         <Route path="/host/login" element={<Navigate to="/login" replace />} />
         <Route path="/host/register" element={<Navigate to="/login" replace />} />
         <Route path="/admin/*" element={<RequireAuth roles={['super', 'regional', 'org']}><Admin onLogout={logout} /></RequireAuth>} />
-        <Route path="/learn" element={<RequireAuth roles={['learner']}><LearnerHome onLogout={logout} /></RequireAuth>} />
-        <Route path="/learn/lessons/:id" element={<RequireAuth roles={['learner']}><LearnLesson onLogout={logout} /></RequireAuth>} />
+        <Route path="/learn" element={<RequireAuth roles={['learner', 'employee']}><LearnerHome onLogout={logout} /></RequireAuth>} />
+        <Route path="/learn/lessons/:id" element={<RequireAuth roles={['learner', 'employee']}><LearnLesson onLogout={logout} /></RequireAuth>} />
         <Route path="/host" element={<RequireAuth roles={['host']}><Dashboard onLogout={logout} /></RequireAuth>} />
         <Route path="/host/quizzes" element={<RequireAuth roles={['host']}><Quizzes onLogout={logout} /></RequireAuth>} />
         <Route path="/host/history" element={<RequireAuth roles={['host']}><History onLogout={logout} /></RequireAuth>} />

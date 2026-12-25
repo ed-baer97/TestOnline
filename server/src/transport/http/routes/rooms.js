@@ -8,6 +8,7 @@ import {
   hostView,
   joinPlayer,
   listPrivateForClass,
+  listPrivateForEmployee,
   openRoom,
   playerByToken,
   playerView,
@@ -49,7 +50,9 @@ function readRoomToken(req) {
 // Исключение — приватный квиз для класса: вход тестируемого проверяется по cookie-сессии.
 export function registerRoomRoutes(app) {
   app.get('/api/learn/live', requireUser, route(async (req, res) => {
-    const quizzes = req.user.role === 'learner' ? await listPrivateForClass(req.user.classId) : []
+    let quizzes = []
+    if (req.user.role === 'learner') quizzes = await listPrivateForClass(req.user.classId)
+    else if (req.user.role === 'employee') quizzes = await listPrivateForEmployee(req.user.regionId, req.user.employeeGroupId)
     res.json({ quizzes })
   }))
 
@@ -57,10 +60,16 @@ export function registerRoomRoutes(app) {
     const mode = req.body?.mode === 'private' ? 'private' : 'public'
     const quiz = await quizForRoom(req.user, req.body?.quizId, mode)
     const audience = mode === 'private'
-      ? await privateAudience(req.user, req.body?.organizationId, req.body?.classId)
+      ? await privateAudience(req.user, req.body || {}, null, quiz)
       : null
     const room = await createRoom(quiz, audience, req.user.id)
-    res.status(201).json({ code: room.code, hostToken: room.hostToken, title: room.quiz.title, access: room.audience.kind })
+    res.status(201).json({
+      code: room.code,
+      hostToken: room.hostToken,
+      title: room.quiz.title,
+      access: room.audience.kind,
+      ...(room.audience.scope === 'employees' ? { scope: 'employees' } : {}),
+    })
   }))
 
   app.get('/api/rooms/:code/host', route(async (req, res) => {

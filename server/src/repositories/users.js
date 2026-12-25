@@ -40,14 +40,16 @@ export async function findCredentials(login) {
 // Пользователь вместе с регионом, организацией, классом и курсом — для профиля и сессии.
 export async function findProfileRow(id) {
   return db.get(
-    `SELECT u.id, u.login, u.email, u.role, u.status, u.password_hash, u.display_name, u.region_id, u.organization_id, u.class_id,
-            r.name AS region_name, o.name AS organization_name,
-            c.name AS class_name, c.grade, c.band, t.name AS track_name
+    `SELECT u.id, u.login, u.email, u.role, u.status, u.password_hash, u.display_name, u.region_id, u.organization_id, u.class_id, u.employee_group_id,
+            r.name AS region_name, r.name_kk AS region_name_kk, o.name AS organization_name,
+            c.name AS class_name, c.grade, c.band, t.name AS track_name,
+            eg.name AS employee_group_name, eg.name_kk AS employee_group_name_kk
      FROM users u
      LEFT JOIN regions r ON r.id = u.region_id
      LEFT JOIN organizations o ON o.id = u.organization_id
      LEFT JOIN classes c ON c.id = u.class_id
      LEFT JOIN tracks t ON t.id = c.track_id
+     LEFT JOIN employee_groups eg ON eg.id = u.employee_group_id
      WHERE u.id = ?`,
     id,
   )
@@ -77,10 +79,10 @@ export async function insertSuperAdmin({ id, login, passwordHash, createdAt, dis
   )
 }
 
-export async function insertUser({ id, login, passwordHash, createdAt, role, displayName, regionId, organizationId, classId, email = null, status = 'active' }) {
+export async function insertUser({ id, login, passwordHash, createdAt, role, displayName, regionId, organizationId, classId, employeeGroupId = null, email = null, status = 'active' }) {
   await db.run(
-    `INSERT INTO users (id, login, password_hash, created_at, role, display_name, region_id, organization_id, class_id, email, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO users (id, login, password_hash, created_at, role, display_name, region_id, organization_id, class_id, employee_group_id, email, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     login,
     passwordHash,
@@ -90,6 +92,7 @@ export async function insertUser({ id, login, passwordHash, createdAt, role, dis
     regionId,
     organizationId,
     classId,
+    employeeGroupId,
     email,
     status,
   )
@@ -372,5 +375,116 @@ export async function insertLearner(item) {
     `INSERT INTO users (id, login, password_hash, created_at, role, display_name, organization_id, class_id)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     item.id, item.login, item.passwordHash, item.createdAt, 'learner', item.displayName, item.organizationId, item.classId,
+  )
+}
+
+// Сотрудники региона
+
+export async function countEmployeesInRegion(regionId) {
+  return count("SELECT COUNT(*) AS n FROM users WHERE role = 'employee' AND region_id = ?", regionId)
+}
+
+export async function countEmployeesInGroup(groupId) {
+  return count("SELECT COUNT(*) AS n FROM users WHERE role = 'employee' AND employee_group_id = ?", groupId)
+}
+
+function employeeFilter({ regionId, groupId, search }) {
+  const where = ["u.role = 'employee'", 'u.region_id = ?']
+  const params = [regionId]
+  if (groupId === '__none__') {
+    where.push('u.employee_group_id IS NULL')
+  } else if (groupId) {
+    where.push('u.employee_group_id = ?')
+    params.push(groupId)
+  }
+  if (search) {
+    where.push('(lower(u.display_name) LIKE lower(?) OR lower(u.login) LIKE lower(?))')
+    params.push(`%${search}%`, `%${search}%`)
+  }
+  return { where, params }
+}
+
+export async function countEmployees(filter) {
+  const { where, params } = employeeFilter(filter)
+  return count(
+    `SELECT COUNT(*) AS n FROM users u WHERE ${where.join(' AND ')}`,
+    ...params,
+  )
+}
+
+export async function listEmployees(filter, { limit, offset }) {
+  const { where, params } = employeeFilter(filter)
+  return db.all(
+    `SELECT u.id, u.login, u.display_name, u.employee_group_id, eg.name AS group_name, eg.name_kk AS group_name_kk
+     FROM users u
+     LEFT JOIN employee_groups eg ON eg.id = u.employee_group_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY COALESCE(eg.name, ''), u.display_name, u.login
+     LIMIT ? OFFSET ?`,
+    ...params,
+    limit,
+    offset,
+  )
+}
+
+export async function findEmployee(id, regionId) {
+  return db.get(
+    "SELECT id, employee_group_id FROM users WHERE id = ? AND role = 'employee' AND region_id = ?",
+    id,
+    regionId,
+  )
+}
+
+export async function updateEmployee(id, { displayName, employeeGroupId }) {
+  await db.run(
+    'UPDATE users SET display_name = ?, employee_group_id = ? WHERE id = ?',
+    displayName,
+    employeeGroupId || null,
+    id,
+  )
+}
+
+export function deleteEmployee(id, regionId) {
+  return removeLearner(id, "DELETE FROM users WHERE id = ? AND role = 'employee' AND region_id = ?", regionId)
+}
+
+export async function insertEmployees(employees) {
+  if (!employees.length) return
+  const runBatch = async (queryable, chunk) => {
+    const values = []
+    const params = []
+    for (const item of chunk) {
+      values.push('(?, ?, ?, ?, ?, ?, ?, ?)')
+      params.push(item.id, item.login, item.passwordHash, item.createdAt, 'employee', item.displayName, item.regionId, item.employeeGroupId || null)
+    }
+    await queryable.run(
+      `INSERT INTO users (id, login, password_hash, created_at, role, display_name, region_id, employee_group_id)
+       VALUES ${values.join(', ')}`,
+      ...params,
+    )
+  }
+  if (employees.length <= 500) {
+    await runBatch(db, employees)
+    return
+  }
+  await db.tx(async (tx) => {
+    for (let start = 0; start < employees.length; start += 500) {
+      await runBatch(tx, employees.slice(start, start + 500))
+    }
+  })
+}
+
+export async function insertEmployee(item) {
+  await db.run(
+    `INSERT INTO users (id, login, password_hash, created_at, role, display_name, region_id, employee_group_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    item.id,
+    item.login,
+    item.passwordHash,
+    item.createdAt,
+    'employee',
+    item.displayName,
+    item.regionId,
+    item.employeeGroupId || null,
   )
 }

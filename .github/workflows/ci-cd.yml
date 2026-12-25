@@ -1,0 +1,237 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: 'Тег образа в GHCR для отката или повторного деплоя (оставьте пустым для новой сборки)'
+        required: false
+        default: ''
+        type: string
+
+jobs:
+  ci:
+    if: github.event_name != 'workflow_dispatch' || inputs.image_tag == ''
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          npm ci --prefix server
+          npm ci --prefix client
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          PG_SSL: "0"
+        run: npm test
+
+      - name: Build client
+        run: npm run build
+
+  publish:
+    needs: ci
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.image_tag == '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_prefix: ${{ steps.meta.outputs.image_prefix }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+      app_version: ${{ steps.meta.outputs.app_version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute image metadata
+        id: meta
+        run: |
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "image_prefix=ghcr.io/${REPO_LOWER}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "app_version=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: app
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_prefix }}-app:${{ steps.meta.outputs.image_tag }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}-app:latest', steps.meta.outputs.image_prefix) || '' }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            REVISION=${{ github.sha }}
+            SOURCE_URL=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+
+      - name: Build and push web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: web
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image_prefix }}-web:${{ steps.meta.outputs.image_tag }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}-web:latest', steps.meta.outputs.image_prefix) || '' }}
+          build-args: |
+            APP_VERSION=${{ steps.meta.outputs.app_version }}
+            REVISION=${{ github.sha }}
+            SOURCE_URL=https://github.com/${{ github.repository }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  deploy:
+    needs: [publish]
+    if: always() && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.image_tag != ''))
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve release parameters
+        id: release
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+          PUB_PREFIX: ${{ needs.publish.outputs.image_prefix }}
+          PUB_TAG: ${{ needs.publish.outputs.image_tag }}
+          PUB_VERSION: ${{ needs.publish.outputs.app_version }}
+        run: |
+          REPO_LOWER=$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')
+          if [ -n "$PUB_PREFIX" ]; then
+            IMAGE_PREFIX="$PUB_PREFIX"
+          else
+            IMAGE_PREFIX="ghcr.io/${REPO_LOWER}"
+          fi
+          if [ -n "$INPUT_TAG" ]; then
+            IMAGE_TAG="$INPUT_TAG"
+            case "$INPUT_TAG" in
+              sha-*) EXPECTED_VERSION="$INPUT_TAG" ;;
+              *) EXPECTED_VERSION="" ;;
+            esac
+          else
+            IMAGE_TAG="$PUB_TAG"
+            EXPECTED_VERSION="$PUB_VERSION"
+          fi
+          echo "image_prefix=${IMAGE_PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "expected_version=${EXPECTED_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate deployment secrets
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+        run: |
+          missing=""
+          [ -z "$SERVER_HOST" ] && missing="${missing} SERVER_HOST"
+          [ -z "$SERVER_USER" ] && missing="${missing} SERVER_USER"
+          [ -z "$SERVER_SSH_KEY" ] && missing="${missing} SERVER_SSH_KEY"
+          if [ -n "$missing" ]; then
+            echo "Не заданы обязательные секреты окружения production:${missing}" >&2
+            exit 1
+          fi
+
+      - name: Deploy to server over SSH
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_PORT: ${{ secrets.SERVER_PORT }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+          SERVER_SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.SERVER_DEPLOY_PATH }}
+          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          IMAGE_PREFIX: ${{ steps.release.outputs.image_prefix }}
+          IMAGE_TAG: ${{ steps.release.outputs.image_tag }}
+          EXPECTED_VERSION: ${{ steps.release.outputs.expected_version }}
+        run: |
+          set -eu
+          PORT="${SERVER_PORT:-22}"
+          TARGET_DIR="${DEPLOY_PATH:-/opt/testonline}"
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SERVER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          if [ -n "$SERVER_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$SERVER_KNOWN_HOSTS" > ~/.ssh/known_hosts
+            chmod 600 ~/.ssh/known_hosts
+            STRICT_OPT="-o StrictHostKeyChecking=yes -o UserKnownHostsFile=${HOME}/.ssh/known_hosts"
+          else
+            STRICT_OPT="-o StrictHostKeyChecking=accept-new"
+          fi
+
+          SSH_OPTS="-i ${HOME}/.ssh/deploy_key -p ${PORT} ${STRICT_OPT} -o BatchMode=yes"
+          SCP_OPTS="-i ${HOME}/.ssh/deploy_key -P ${PORT} ${STRICT_OPT} -o BatchMode=yes"
+
+          # shellcheck disable=SC2086
+          ssh $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" "mkdir -p '${TARGET_DIR}/deploy'"
+          # shellcheck disable=SC2086
+          scp $SCP_OPTS docker-compose.prod.yml "${SERVER_USER}@${SERVER_HOST}:${TARGET_DIR}/docker-compose.prod.yml"
+          # shellcheck disable=SC2086
+          scp $SCP_OPTS deploy/backup.sh deploy/deploy.sh "${SERVER_USER}@${SERVER_HOST}:${TARGET_DIR}/deploy/"
+          # shellcheck disable=SC2086
+          ssh $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" "chmod +x '${TARGET_DIR}/deploy/backup.sh' '${TARGET_DIR}/deploy/deploy.sh'"
+
+          if [ -n "$GHCR_PULL_TOKEN" ]; then
+            PULL_USER="${GHCR_PULL_USER:-${GITHUB_ACTOR}}"
+            # shellcheck disable=SC2086
+            printf '%s' "$GHCR_PULL_TOKEN" | ssh $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" "docker login ghcr.io -u '${PULL_USER}' --password-stdin"
+          fi
+
+          # shellcheck disable=SC2086
+          ssh $SSH_OPTS "${SERVER_USER}@${SERVER_HOST}" \
+            "cd '${TARGET_DIR}' && IMAGE_PREFIX='${IMAGE_PREFIX}' IMAGE_TAG='${IMAGE_TAG}' EXPECTED_VERSION='${EXPECTED_VERSION}' ./deploy/deploy.sh"

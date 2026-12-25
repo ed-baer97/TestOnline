@@ -14,8 +14,10 @@ export default function HostRoom() {
   const { lang, t } = useI18n()
   const { code } = useParams()
   const me = useSession()
-  const backTo = ['super', 'regional', 'org'].includes(me?.role) ? '/admin/quizzes' : '/host'
   const { state, error, online, advance } = useHostRoom(code)
+  const backTo = ['super', 'regional', 'org'].includes(me?.role)
+    ? (state?.scope === 'employees' ? '/admin/employees/quizzes' : '/admin/quizzes')
+    : '/host'
   const { joinUrl, qr } = useJoinLink(code, state?.access === 'public')
   const seconds = useCountdown(state?.endsAt, state?.serverNow)
   const advanceRef = useRef(advance)
@@ -71,10 +73,15 @@ export default function HostRoom() {
             <h1 className="quiz-title">{state.title}</h1>
             {state.access === 'private' ? (
               <p className="lead">
-                {t('Квиз для {org}, {klass}. Участники заходят из кабинета под своими логинами.', {
-                  org: pick(lang, state.organizationName, state.organizationNameKk),
-                  klass: t(state.classLabel),
-                })}
+                {state.scope === 'employees'
+                  ? t('Квиз для сотрудников ({region} · {group}). Участники заходят из кабинета под своими логинами.', {
+                      region: pick(lang, state.organizationName, state.organizationNameKk),
+                      group: t(state.classLabel),
+                    })
+                  : t('Квиз для {org}, {klass}. Участники заходят из кабинета под своими логинами.', {
+                      org: pick(lang, state.organizationName, state.organizationNameKk),
+                      klass: t(state.classLabel),
+                    })}
               </p>
             ) : (
               <>

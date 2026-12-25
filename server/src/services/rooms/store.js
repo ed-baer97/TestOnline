@@ -1,5 +1,5 @@
 import crypto from 'node:crypto'
-import { deleteLiveRoom, listLiveRoomCodesByClass, readLiveRoom, saveLiveRoom } from '../../repositories/liveRooms.js'
+import { deleteLiveRoom, listLiveRoomCodesByClass, listLiveRoomCodesByRegion, readLiveRoom, saveLiveRoom } from '../../repositories/liveRooms.js'
 import { onRoomPersist } from './events.js'
 import { armTimer, clearTimer, closeQuestion } from './game.js'
 
@@ -17,6 +17,7 @@ const PUBLIC_AUDIENCE = {
 
 const rooms = new Map()
 const classRooms = new Map()
+const employeeRooms = new Map()
 const ROOM_TTL_MS = 4 * 60 * 60 * 1000
 const PODIUM_TTL_MS = 30 * 60 * 1000
 const REMEMBER_MS = 1500
@@ -30,7 +31,19 @@ onRoomPersist((room) => {
 })
 
 function indexClassRoom(room) {
-  const classId = room?.audience?.kind === 'private' ? room.audience.classId : null
+  if (room?.audience?.kind !== 'private') return
+  if (room.audience.scope === 'employees') {
+    const regionId = room.audience.regionId
+    if (!regionId) return
+    let set = employeeRooms.get(regionId)
+    if (!set) {
+      set = new Set()
+      employeeRooms.set(regionId, set)
+    }
+    set.add(room.code)
+    return
+  }
+  const classId = room.audience.classId
   if (!classId) return
   let set = classRooms.get(classId)
   if (!set) {
@@ -40,18 +53,34 @@ function indexClassRoom(room) {
   set.add(room.code)
 }
 
-function unindexClassRoom(code, classId = null) {
+function unindexClassRoom(code, classId = null, regionId = null) {
+  if (regionId) {
+    const set = employeeRooms.get(regionId)
+    if (set) {
+      set.delete(code)
+      if (!set.size) employeeRooms.delete(regionId)
+    }
+  }
   if (classId) {
     const set = classRooms.get(classId)
     if (set) {
       set.delete(code)
-      if (!set.size) classRooms.delete(classId)
+      if (!set.size) classRooms.delete(cidSafe(classId))
     }
     return
   }
   for (const [cid, set] of classRooms) {
     if (set.delete(code) && !set.size) classRooms.delete(cid)
   }
+  if (!regionId) {
+    for (const [rid, set] of employeeRooms) {
+      if (set.delete(code) && !set.size) employeeRooms.delete(rid)
+    }
+  }
+}
+
+function cidSafe(classId) {
+  return classId
 }
 
 export async function createRoom(quiz, audience = null, launcherId = null) {
@@ -138,8 +167,12 @@ function dropTimer(map, code) {
 function writeSnapshot(room) {
   const payload = JSON.stringify(freeze(room))
   const updatedAt = new Date().toISOString()
-  const classId = room.audience?.kind === 'private' ? room.audience.classId : null
-  return saveLiveRoom(room.code, payload, updatedAt, classId, room.status).catch((error) => {
+  const isPrivate = room.audience?.kind === 'private'
+  const isEmployees = isPrivate && room.audience?.scope === 'employees'
+  const classId = isPrivate && !isEmployees ? room.audience.classId : null
+  const regionId = isEmployees ? room.audience.regionId : null
+  const employeeGroupId = isEmployees ? (room.audience.employeeGroupId || null) : null
+  return saveLiveRoom(room.code, payload, updatedAt, classId, room.status, regionId, employeeGroupId).catch((error) => {
     console.error('Не удалось сохранить комнату', error)
   })
 }
@@ -201,9 +234,9 @@ export async function remember(room) {
   await enqueueSave(room)
 }
 
-function forgetRoom(code, classId = null) {
+function forgetRoom(code, classId = null, regionId = null) {
   dropTimer(rememberTimers, code)
-  unindexClassRoom(code, classId)
+  unindexClassRoom(code, classId, regionId)
   const state = saveStates.get(code)
   const tail = state?.pending || state?.inFlight || Promise.resolve()
   saveStates.delete(code)
@@ -218,7 +251,7 @@ export function evictRoom(code) {
   const room = rooms.get(key)
   if (room) {
     clearTimer(room)
-    unindexClassRoom(key, room.audience?.classId)
+    unindexClassRoom(key, room.audience?.classId, room.audience?.regionId)
   } else {
     unindexClassRoom(key)
   }
@@ -236,6 +269,7 @@ export async function flushRooms() {
   saveStates.clear()
   rooms.clear()
   classRooms.clear()
+  employeeRooms.clear()
   opening.clear()
 }
 
@@ -248,7 +282,7 @@ function fresh(room) {
   if (!expired(room)) return room
   clearTimer(room)
   rooms.delete(room.code)
-  forgetRoom(room.code, room.audience?.classId)
+  forgetRoom(room.code, room.audience?.classId, room.audience?.regionId)
   return null
 }
 
@@ -329,13 +363,38 @@ export async function listPrivateForClass(classId) {
   return found
 }
 
+export async function listPrivateForEmployee(regionId, employeeGroupId = null) {
+  if (!regionId) return []
+  const candidates = new Set(employeeRooms.get(regionId) || [])
+  const rows = await listLiveRoomCodesByRegion(regionId)
+  for (const row of rows) {
+    if (row.code) candidates.add(row.code)
+  }
+  const found = []
+  for (const code of candidates) {
+    const room = await openRoom(code)
+    if (!room || room.audience?.kind !== 'private' || room.audience?.scope !== 'employees' || room.audience?.regionId !== regionId || room.status === 'podium') {
+      continue
+    }
+    const targetGroupId = room.audience.employeeGroupId || null
+    if (targetGroupId && targetGroupId !== employeeGroupId) continue
+    found.push({
+      code: room.code,
+      title: room.quiz.title,
+      status: room.status,
+      playerCount: room.players.size,
+    })
+  }
+  return found
+}
+
 setInterval(() => {
   const now = Date.now()
   for (const [code, room] of rooms) {
     if (expired(room, now)) {
       clearTimer(room)
       rooms.delete(code)
-      forgetRoom(code, room.audience?.classId)
+      forgetRoom(code, room.audience?.classId, room.audience?.regionId)
     }
   }
 }, 60 * 1000).unref?.()

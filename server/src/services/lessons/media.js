@@ -11,7 +11,7 @@ import { cachedLessonFileMeta, dropLessonFiles, filePath, fileUrl, mediaFileName
 import { slidesFromPptx } from './pptx.js'
 
 export async function openLessonFile(actor, fileId) {
-  assertRole(actor, 'super', 'regional', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner', 'employee')
   const target = filePath(fileId)
   const row = await cachedLessonFileMeta(fileId)
   if (!row) fail('Файл не найден', 404)
@@ -56,7 +56,7 @@ export async function deleteLessonVideo(actor, id, lang = 'ru') {
 }
 
 export async function openLessonMedia(actor, id, lang = 'ru') {
-  assertRole(actor, 'super', 'regional', 'org', 'learner')
+  assertRole(actor, 'super', 'regional', 'org', 'learner', 'employee')
   const row = await mustLesson(id)
   const chosen = readLang(lang)
   const mime = chosen === 'kk' ? row.video_mime_kk : row.video_mime

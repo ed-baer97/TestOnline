@@ -27,6 +27,16 @@ test('служебные адреса, защитные заголовки и н
   const health = await call(base, '/api/health')
   assert.equal(health.status, 200)
   assert.deepEqual(health.body, { ok: true })
+  const prevVersion = process.env.APP_VERSION
+  process.env.APP_VERSION = 'sha-test123'
+  try {
+    const versionedHealth = await call(base, '/api/health')
+    assert.equal(versionedHealth.status, 200)
+    assert.deepEqual(versionedHealth.body, { ok: true, version: 'sha-test123' })
+  } finally {
+    if (prevVersion === undefined) delete process.env.APP_VERSION
+    else process.env.APP_VERSION = prevVersion
+  }
   assert.equal(health.headers.get('x-powered-by'), null)
   assert.equal(health.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(health.headers.get('x-frame-options'), 'DENY')

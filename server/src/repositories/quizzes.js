@@ -13,6 +13,7 @@ function mapQuiz(row) {
     regionId: row.region_id || null,
     regionName: row.region_name || null,
     regionNameKk: row.region_name_kk || '',
+    ...(row.audience === 'employees' ? { audience: 'employees' } : {}),
     title: row.title,
     lang: quizLang(row.lang),
     questions: JSON.parse(row.questions),
@@ -21,12 +22,13 @@ function mapQuiz(row) {
   }
 }
 
-export async function insertQuiz({ id, userId, regionId = null, title, questions, lang = 'ru', createdAt, updatedAt }) {
+export async function insertQuiz({ id, userId, regionId = null, audience = 'education', title, questions, lang = 'ru', createdAt, updatedAt }) {
   await db.run(
-    'INSERT INTO quizzes (id, user_id, region_id, title, questions, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO quizzes (id, user_id, region_id, audience, title, questions, lang, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     id,
     userId,
     regionId || null,
+    audience === 'employees' ? 'employees' : 'education',
     title,
     JSON.stringify(questions),
     quizLang(lang),
@@ -43,6 +45,7 @@ function quizSummary(row) {
     regionId: row.region_id || null,
     regionName: row.region_name || null,
     regionNameKk: row.region_name_kk || '',
+    ...(row.audience === 'employees' ? { audience: 'employees' } : {}),
     questionCount: row.question_count != null ? Number(row.question_count) : JSON.parse(row.questions || '[]').length,
     updatedAt: row.updated_at,
   }
@@ -50,38 +53,44 @@ function quizSummary(row) {
 
 export async function listQuizSummaries(userId) {
   const rows = await db.all(
-    `SELECT id, title, lang, region_id, updated_at,
+    `SELECT id, title, lang, region_id, audience, updated_at,
             CASE WHEN questions LIKE '[%' THEN jsonb_array_length(questions::jsonb) ELSE 0 END AS question_count
-       FROM quizzes WHERE user_id = ? AND region_id IS NULL ORDER BY updated_at DESC`,
+       FROM quizzes WHERE user_id = ? AND region_id IS NULL AND COALESCE(audience, 'education') = 'education' ORDER BY updated_at DESC`,
     userId,
   )
   return rows.map(quizSummary)
 }
 
-export async function listSuperQuizSummaries() {
+export async function listSuperQuizSummaries(audience = 'education') {
+  const aud = audience === 'employees' ? 'employees' : 'education'
   const rows = await db.all(
-    `SELECT q.id, q.title, q.lang, q.region_id, q.updated_at,
+    `SELECT q.id, q.title, q.lang, q.region_id, q.audience, q.updated_at,
             r.name AS region_name, r.name_kk AS region_name_kk,
             CASE WHEN q.questions LIKE '[%' THEN jsonb_array_length(q.questions::jsonb) ELSE 0 END AS question_count
      FROM quizzes q
      LEFT JOIN users u ON u.id = q.user_id
      LEFT JOIN regions r ON r.id = q.region_id
-     WHERE u.role = 'super' OR q.region_id IS NOT NULL
+     WHERE COALESCE(q.audience, 'education') = ?
+       AND (u.role = 'super' OR q.region_id IS NOT NULL)
      ORDER BY q.updated_at DESC`,
+    aud,
   )
   return rows.map(quizSummary)
 }
 
-export async function listRegionQuizSummaries(regionId) {
+export async function listRegionQuizSummaries(regionId, audience = 'education') {
+  const aud = audience === 'employees' ? 'employees' : 'education'
   const rows = await db.all(
-    `SELECT q.id, q.title, q.lang, q.region_id, q.updated_at,
+    `SELECT q.id, q.title, q.lang, q.region_id, q.audience, q.updated_at,
             r.name AS region_name, r.name_kk AS region_name_kk,
             CASE WHEN q.questions LIKE '[%' THEN jsonb_array_length(q.questions::jsonb) ELSE 0 END AS question_count
      FROM quizzes q
      LEFT JOIN users u ON u.id = q.user_id
      LEFT JOIN regions r ON r.id = q.region_id
-     WHERE (u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?
+     WHERE COALESCE(q.audience, 'education') = ?
+       AND ((u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?)
      ORDER BY q.updated_at DESC`,
+    aud,
     regionId,
   )
   return rows.map(quizSummary)
@@ -93,22 +102,33 @@ export async function findSuperQuiz(id) {
      FROM quizzes q
      JOIN users u ON u.id = q.user_id
      LEFT JOIN regions r ON r.id = q.region_id
-     WHERE q.id = ? AND u.role = 'super'`,
+     WHERE q.id = ? AND u.role = 'super' AND COALESCE(q.audience, 'education') = 'education'`,
     id,
   )
   return row ? mapQuiz(row) : null
 }
 
-export async function findLaunchQuizForRegion(id, regionId) {
-  const row = await db.get(
-    `SELECT q.*, u.role AS owner_role, r.name AS region_name, r.name_kk AS region_name_kk
-     FROM quizzes q
-     LEFT JOIN users u ON u.id = q.user_id
-     LEFT JOIN regions r ON r.id = q.region_id
-     WHERE q.id = ? AND ((u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?)`,
-    id,
-    regionId,
-  )
+export async function findLaunchQuizForRegion(id, regionId, audience = 'education') {
+  const row = audience === null
+    ? await db.get(
+        `SELECT q.*, u.role AS owner_role, r.name AS region_name, r.name_kk AS region_name_kk
+         FROM quizzes q
+         LEFT JOIN users u ON u.id = q.user_id
+         LEFT JOIN regions r ON r.id = q.region_id
+         WHERE q.id = ? AND ((u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?)`,
+        id,
+        regionId,
+      )
+    : await db.get(
+        `SELECT q.*, u.role AS owner_role, r.name AS region_name, r.name_kk AS region_name_kk
+         FROM quizzes q
+         LEFT JOIN users u ON u.id = q.user_id
+         LEFT JOIN regions r ON r.id = q.region_id
+         WHERE q.id = ? AND COALESCE(q.audience, 'education') = ? AND ((u.role = 'super' AND q.region_id IS NULL) OR q.region_id = ?)`,
+        id,
+        audience === 'employees' ? 'employees' : 'education',
+        regionId,
+      )
   return row ? mapQuiz(row) : null
 }
 

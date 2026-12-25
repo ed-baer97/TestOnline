@@ -37,3 +37,8 @@ export async function downloadExistingLearnersExcel(params, filename = 'spisok-t
   const blob = await api.exportExistingLearnersExcel(params)
   triggerDownload(blob, filename)
 }
+
+export async function downloadExistingEmployeesExcel(params, filename = 'spisok-sotrudnikov.xlsx') {
+  const blob = await api.exportExistingEmployeesExcel(params)
+  triggerDownload(blob, filename)
+}

@@ -1,7 +1,7 @@
 import { request } from './http.js'
 
 export const quizzesApi = {
-  quizzes: () => request('/api/quizzes'),
+  quizzes: (audience) => request(audience === 'employees' ? '/api/quizzes?audience=employees' : '/api/quizzes'),
   quiz: (id) => request(`/api/quizzes/${id}`),
   createQuiz: (body) => request('/api/quizzes', { method: 'POST', body: JSON.stringify(body) }),
   updateQuiz: (id, body) => request(`/api/quizzes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),

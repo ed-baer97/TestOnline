@@ -19,32 +19,44 @@ export function blankQuestion() {
   }
 }
 
-export function useQuizList(navigate, { classLaunch = false } = {}) {
+export function useQuizList(navigate, { classLaunch = false, employeeLaunch = false, audience = 'education' } = {}) {
   const { lang } = useI18n()
+  const isEmployees = audience === 'employees'
   const [quizzes, setQuizzes] = useState(null)
   const [orgs, setOrgs] = useState(null)
+  const [employeeGroups, setEmployeeGroups] = useState([])
   const [account, setAccount] = useState('')
   const [error, setError] = useState('')
 
   async function load() {
-    const [quizData, me] = await Promise.all([api.quizzes(), api.me()])
+    const [quizData, me] = await Promise.all([api.quizzes(isEmployees ? 'employees' : undefined), api.me()])
     setQuizzes(quizData.quizzes)
     setAccount(me.login || '')
   }
 
   useEffect(() => {
     load().catch((err) => setError(err.message))
+    if (employeeLaunch) {
+      api.employeeGroups().then((data) => setEmployeeGroups(data.groups || [])).catch(() => setEmployeeGroups([]))
+      return undefined
+    }
     if (!classLaunch) return undefined
     api.launchTargets().then((data) => setOrgs(data.organizations)).catch(() => setOrgs([]))
     return undefined
-  }, [classLaunch])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [classLaunch, employeeLaunch, audience])
 
   async function start(id, options = {}) {
     setError('')
     try {
-      const body = options?.mode === 'private'
-        ? { quizId: id, mode: 'private', organizationId: options.organizationId, classId: options.classId }
-        : { quizId: id, mode: 'public' }
+      let body
+      if (options?.scope === 'employees') {
+        body = { quizId: id, mode: 'private', scope: 'employees', employeeGroupId: options.employeeGroupId || null }
+      } else if (options?.mode === 'private') {
+        body = { quizId: id, mode: 'private', organizationId: options.organizationId, classId: options.classId }
+      } else {
+        body = { quizId: id, mode: 'public' }
+      }
       const room = await api.createRoom(body)
       saveHostToken(room.code, room.hostToken)
       navigate(`/host/room/${room.code}`)
@@ -65,7 +77,7 @@ export function useQuizList(navigate, { classLaunch = false } = {}) {
 
   const visible = quizzesInLang(quizzes, lang)
   const hiddenByLang = Boolean(quizzes?.length && visible?.length === 0)
-  return { quizzes: visible, hiddenByLang, orgs, account, error, start, remove }
+  return { quizzes: visible, hiddenByLang, orgs, employeeGroups, account, error, start, remove }
 }
 
 export function useQuizLaunch(navigate) {
@@ -100,8 +112,9 @@ export function useQuizLaunch(navigate) {
 }
 
 // Редактор квиза по адресу /host/quiz/new создаёт квиз при первом сохранении и подменяет адрес на /host/quiz/:id.
-export function useQuizEditor(id, navigate, editorBase = '/host/quiz') {
+export function useQuizEditor(id, navigate, editorBase = '/host/quiz', audience = 'education') {
   const { lang } = useI18n()
+  const isEmployees = audience === 'employees'
   // /host/quiz/new передаёт id «new», а /admin/quizzes/new — отдельный маршрут без параметра.
   const isNew = !id || id === 'new'
   const [title, setTitle] = useState('')
@@ -149,7 +162,9 @@ export function useQuizEditor(id, navigate, editorBase = '/host/quiz') {
   async function save(stay = true) {
     setError('')
     setSaved('')
-    const body = isNew ? { title, questions, lang } : { title, questions }
+    const body = isNew
+      ? { title, questions, lang, ...(isEmployees ? { audience: 'employees' } : {}) }
+      : { title, questions }
     try {
       const quiz = isNew ? await api.createQuiz(body) : await api.updateQuiz(id, body)
       setSaved('Сохранено')

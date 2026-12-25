@@ -6,16 +6,16 @@ import { COLOR_NAMES } from '../../components/shapes.jsx'
 import { blankQuestion, useQuizEditor } from '../../state/host/quizzes.js'
 import { useI18n } from '../../state/i18n.jsx'
 
-export default function Editor({ onLogout, embedded = false, allowQuickStart = true }) {
+export default function Editor({ onLogout, embedded = false, allowQuickStart = true, basePath = '/admin/quizzes', audience = 'education' }) {
   const { lang, t } = useI18n()
   const { id } = useParams()
   const navigate = useNavigate()
-  const editorBase = embedded ? '/admin/quizzes' : '/host/quiz'
-  const listTo = embedded ? '/admin/quizzes' : '/host/quizzes'
+  const editorBase = embedded ? basePath : '/host/quiz'
+  const listTo = embedded ? basePath : '/host/quizzes'
   const {
     title, setTitle, questions, setQuestions, error, saved, ready, editable, importing,
     updateQuestion, updateOption, move, save, loadExcel, saveAndStart,
-  } = useQuizEditor(id, navigate, editorBase)
+  } = useQuizEditor(id, navigate, editorBase, audience)
   const [activeIndex, setActiveIndex] = useState(0)
 
   if (!ready && !error) {

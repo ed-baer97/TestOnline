@@ -98,7 +98,7 @@ export function usePlayerRoom(code) {
         if (next?.status === 'podium') return
       } catch (err) {
         if (stopped || socketJoined) return
-        if (err.message === 'Комната не найдена' || err.message === 'Вы не в комнате' || err.message === 'Игра уже началась' || err.message === 'Комната заполнена' || err.message === 'Такое имя уже занято' || err.message === 'Имя от 2 до 20 символов' || err.message === 'Этот квиз только для выбранного класса. Войдите под своим логином.') {
+        if (err.message === 'Комната не найдена' || err.message === 'Вы не в комнате' || err.message === 'Игра уже началась' || err.message === 'Комната заполнена' || err.message === 'Такое имя уже занято' || err.message === 'Имя от 2 до 20 символов' || err.message === 'Этот квиз только для выбранного класса. Войдите под своим логином.' || err.message === 'Этот квиз только для сотрудников. Войдите под своим логином.') {
           forgetPlayerToken(code)
           setIdentity('')
           setError(err.message)

@@ -36,8 +36,18 @@ function seatName(value, limit) {
 
 export function joinPlayer(room, { name, playerToken, user }) {
   const closed = room.audience?.kind === 'private'
+  const empScope = closed && room.audience?.scope === 'employees'
   if (closed) {
-    if (!user || user.role !== 'learner' || user.classId !== room.audience.classId) {
+    if (empScope) {
+      const targetGroup = room.audience.employeeGroupId || null
+      const allowed = user
+        && user.role === 'employee'
+        && user.regionId === room.audience.regionId
+        && (!targetGroup || user.employeeGroupId === targetGroup)
+      if (!allowed) {
+        return { error: 'Этот квиз только для сотрудников. Войдите под своим логином.' }
+      }
+    } else if (!user || user.role !== 'learner' || user.classId !== room.audience.classId) {
       return { error: 'Этот квиз только для выбранного класса. Войдите под своим логином.' }
     }
     if (typeof playerToken !== 'string' || !/^[A-Za-z0-9-]{20,80}$/.test(playerToken)) {
@@ -142,15 +152,20 @@ function finish(room) {
   room.podiumAt = Date.now()
   if (room.saved) return
   room.saved = true
+  const isPrivate = room.audience?.kind === 'private'
+  const isEmployees = isPrivate && room.audience?.scope === 'employees'
   void saveResult({
     userId: room.launcherId || room.quiz.userId,
     quizId: room.quiz.id,
     quizTitle: room.quiz.title,
     code: room.code,
-    access: room.audience?.kind === 'private' ? 'private' : 'public',
-    organizationId: room.audience?.kind === 'private' ? room.audience.organizationId : null,
-    classId: room.audience?.kind === 'private' ? room.audience.classId : null,
-    band: room.audience?.kind === 'private' ? room.audience.band : null,
+    access: isPrivate ? 'private' : 'public',
+    organizationId: isPrivate && !isEmployees ? room.audience.organizationId : null,
+    classId: isPrivate && !isEmployees ? room.audience.classId : null,
+    band: isPrivate && !isEmployees ? room.audience.band : null,
+    audience: isEmployees ? 'employees' : 'education',
+    regionId: isEmployees ? room.audience.regionId : null,
+    employeeGroupId: isEmployees ? (room.audience.employeeGroupId || null) : null,
     startedAt: room.startedAt || room.createdAt,
     players: leaderboard(room).map((entry) => {
       const player = room.players.get(entry.id)

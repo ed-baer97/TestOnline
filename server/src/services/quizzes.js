@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { fail } from '../domain/errors.js'
 import { readLang } from '../domain/lesson.js'
 import { normalizeQuiz } from '../domain/quiz.js'
+import { readAudience } from '../domain/structure.js'
 import * as quizzesRepo from '../repositories/quizzes.js'
 
 const DEMO = [
@@ -94,32 +95,33 @@ export async function deleteQuiz(id, userId) {
   return (await quizzesRepo.deleteQuiz(id, userId)) > 0
 }
 
-export async function listQuizzesForActor(actor) {
+export async function listQuizzesForActor(actor, audienceInput = 'education') {
+  const audience = readAudience(audienceInput)
   if (actor?.role === 'super') {
-    const items = await quizzesRepo.listSuperQuizSummaries()
+    const items = await quizzesRepo.listSuperQuizSummaries(audience)
     return items.map((item) => ({ ...item, editable: true }))
   }
   if (actor?.role === 'regional') {
-    const items = await quizzesRepo.listRegionQuizSummaries(actor.regionId)
+    const items = await quizzesRepo.listRegionQuizSummaries(actor.regionId, audience)
     return items.map((item) => ({ ...item, editable: item.regionId === actor.regionId }))
   }
   const items = await quizzesRepo.listQuizSummaries(actor?.id)
   return items.map((item) => ({ ...item, editable: true }))
 }
 
-export async function listLaunchQuizzesForRegion(regionId) {
-  return quizzesRepo.listRegionQuizSummaries(regionId)
+export async function listLaunchQuizzesForRegion(regionId, audience = 'education') {
+  return quizzesRepo.listRegionQuizSummaries(regionId, audience)
 }
 
-export async function getLaunchQuizForRegion(id, regionId) {
-  return quizzesRepo.findLaunchQuizForRegion(id, regionId)
+export async function getLaunchQuizForRegion(id, regionId, audience = 'education') {
+  return quizzesRepo.findLaunchQuizForRegion(id, regionId, audience)
 }
 
 export async function getQuizForActor(id, actor, { forEdit = false } = {}) {
   const quiz = await quizzesRepo.findQuizById(id)
   if (!quiz) return null
   if (actor?.role === 'host') {
-    if (quiz.userId !== actor.id || quiz.regionId) return null
+    if (quiz.userId !== actor.id || quiz.regionId || quiz.audience === 'employees') return null
     return { ...quiz, editable: true }
   }
   if (actor?.role === 'super') {
@@ -142,10 +144,12 @@ export async function createQuizForActor(actor, input) {
   const now = new Date().toISOString()
   const id = crypto.randomUUID()
   const regionId = actor?.role === 'regional' ? actor.regionId : null
+  const audience = actor?.role === 'host' ? 'education' : readAudience(input?.audience)
   await quizzesRepo.insertQuiz({
     id,
     userId: actor.id,
     regionId,
+    audience,
     title: quiz.title,
     questions: quiz.questions,
     lang: readLang(input?.lang),

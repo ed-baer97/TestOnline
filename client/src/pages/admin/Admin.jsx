@@ -2,6 +2,8 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAdminProfile, useDashboard } from '../../state/admin/overview.js'
 import { AdminFrame } from '../../components/layout/AdminFrame.jsx'
 import { Classes } from './ClassesPanel.jsx'
+import { EmployeesPanel } from './EmployeesPanel.jsx'
+import { EmployeeStatsView } from './EmployeeStats.jsx'
 import { HostsPanel } from './HostsPanel.jsx'
 import { Learners } from './LearnersPanel.jsx'
 import { LessonEditor } from './LessonEditor.jsx'
@@ -47,6 +49,15 @@ function navGroupsFor(role, t) {
       {
         label: t('Обучение и игры'),
         items: [item('/admin/materials', 'Материалы'), item('/admin/quizzes', 'Квизы')],
+      },
+      {
+        label: t('Обучение сотрудников'),
+        items: [
+          item('/admin/employees', 'Сотрудники', true),
+          item('/admin/employees/materials', 'Уроки сотрудников'),
+          item('/admin/employees/quizzes', 'Квизы сотрудников'),
+          item('/admin/employees/stats', 'Статистика сотрудников'),
+        ],
       },
       {
         label: t('Структура и доступ'),
@@ -131,6 +142,18 @@ export default function Admin({ onLogout }) {
           <>
             <Route path="organizations" element={<Organizations me={me} />} />
             <Route path="staff" element={<OrgStaff />} />
+            <Route path="employees" element={<EmployeesPanel />} />
+            <Route path="employees/materials" element={<MaterialList me={me} audience="employees" basePath="/admin/employees/materials" />} />
+            <Route path="employees/materials/new" element={<LessonEditor me={me} audience="employees" basePath="/admin/employees/materials" />} />
+            <Route path="employees/materials/:id/play" element={<LessonView backTo="/admin/employees/materials" preview />} />
+            <Route path="employees/materials/:id" element={<LessonEditor me={me} audience="employees" basePath="/admin/employees/materials" />} />
+            <Route path="employees/quizzes" element={<MaterialQuizzes canLaunch employeeLaunch allowPublic={false} audience="employees" basePath="/admin/employees/quizzes" />} />
+            <Route path="employees/quizzes/new" element={<MaterialQuizEditor allowQuickStart={false} audience="employees" basePath="/admin/employees/quizzes" />} />
+            <Route path="employees/quizzes/:id/stats/:resultId/:player" element={<Stats onLogout={onLogout} base="/admin/employees/quizzes" listTo="/admin/employees/quizzes" embedded />} />
+            <Route path="employees/quizzes/:id/stats/:resultId" element={<Stats onLogout={onLogout} base="/admin/employees/quizzes" listTo="/admin/employees/quizzes" embedded />} />
+            <Route path="employees/quizzes/:id/stats" element={<Stats onLogout={onLogout} base="/admin/employees/quizzes" listTo="/admin/employees/quizzes" embedded />} />
+            <Route path="employees/quizzes/:id" element={<MaterialQuizEditor allowQuickStart={false} audience="employees" basePath="/admin/employees/quizzes" />} />
+            <Route path="employees/stats/*" element={<EmployeeStatsView base="/admin/employees/stats" />} />
           </>
         )}
         {me.role === 'org' && (
